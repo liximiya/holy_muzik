@@ -1,0 +1,25 @@
+<resources>
+  <string name="holy_channel_playback">Playback</string>
+  <string name="holy_channel_downloads">Downloads</string>
+  <string name="holy_like">Like</string>
+  <string name="holy_unlike">Remove from liked</string>
+  <string name="holy_repeat">Repeat</string>
+  <string name="holy_repeat_off">Repeat is off</string>
+  <string name="holy_repeat_all">Repeating the queue</string>
+  <string name="holy_repeat_one">Repeating this song</string>
+  <string name="holy_play">Play</string>
+  <string name="holy_pause">Pause</string>
+  <string name="holy_next">Next song</string>
+  <string name="holy_previous">Previous song</string>
+  <string name="holy_nothing">Your music will be here</string>
+  <string name="holy_widget_cover">Cover</string>
+  <string name="holy_widget_cover_about">The cover under its halo</string>
+  <string name="holy_widget_player">Player with lyrics</string>
+  <string name="holy_widget_player_about">The song, its lyrics as they are sung, and the buttons</string>
+  <string name="holy_shortcut_stream">My stream</string>
+  <string name="holy_shortcut_search">Search</string>
+  <string name="holy_shortcut_liked">Liked</string>
+  <string name="holy_channel_updates">Updates</string>
+  <string name="holy_updated">Holy is now version %1$s</string>
+  <string name="holy_updated_open">Tap to open</string>
+</resources>

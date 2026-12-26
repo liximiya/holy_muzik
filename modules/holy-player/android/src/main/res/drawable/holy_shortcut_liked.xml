@@ -1,0 +1,6 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:left="30dp" android:top="30dp" android:right="30dp" android:bottom="30dp">
+    <shape android:shape="oval"><solid android:color="#FF000000" /></shape>
+  </item>
+  <item android:drawable="@drawable/holy_sign_liked" />
+</layer-list>

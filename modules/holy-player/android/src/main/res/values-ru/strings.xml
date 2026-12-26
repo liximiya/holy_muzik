@@ -1,0 +1,25 @@
+<resources>
+  <string name="holy_channel_playback">Воспроизведение</string>
+  <string name="holy_channel_downloads">Загрузки</string>
+  <string name="holy_like">Нравится</string>
+  <string name="holy_unlike">Убрать из любимых</string>
+  <string name="holy_repeat">Повтор</string>
+  <string name="holy_repeat_off">Повтор выключен</string>
+  <string name="holy_repeat_all">Повтор очереди</string>
+  <string name="holy_repeat_one">Повтор этой песни</string>
+  <string name="holy_play">Играть</string>
+  <string name="holy_pause">Пауза</string>
+  <string name="holy_next">Следующая песня</string>
+  <string name="holy_previous">Предыдущая песня</string>
+  <string name="holy_nothing">Здесь будет твоя музыка</string>
+  <string name="holy_widget_cover">Обложка</string>
+  <string name="holy_widget_cover_about">Обложка под нимбом</string>
+  <string name="holy_widget_player">Плеер с текстом</string>
+  <string name="holy_widget_player_about">Песня, её текст строка за строкой и кнопки</string>
+  <string name="holy_shortcut_stream">Мой поток</string>
+  <string name="holy_shortcut_search">Поиск</string>
+  <string name="holy_shortcut_liked">Любимые</string>
+  <string name="holy_channel_updates">Обновления</string>
+  <string name="holy_updated">Holy обновлён до версии %1$s</string>
+  <string name="holy_updated_open">Нажмите, чтобы открыть</string>
+</resources>

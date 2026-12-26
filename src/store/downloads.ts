@@ -1,0 +1,71 @@
+import type { DownloadInfo } from 'holy-player';
+import { create } from 'zustand';
+
+import type { Track } from '@/providers/types';
+
+import { readJson, writeJson } from './storage';
+
+export type DownloadItem = Omit<DownloadInfo, 'id'>;
+
+const SAVED = 'downloads';
+
+/**
+ * State of every download by track id. The last known state is saved: badges in lists
+ * are right from the first frame, without waking the native player up.
+ */
+export const useDownloads = create<{ items: Record<string, DownloadItem> }>()(() => ({
+  items: readJson<Record<string, DownloadItem>>(SAVED) ?? {},
+}));
+
+export function updateDownloads(changes: readonly DownloadInfo[]): void {
+  const items = { ...useDownloads.getState().items };
+  let isWorthSaving = false;
+  for (const { id, ...info } of changes) {
+    if (items[id]?.status !== info.status) isWorthSaving = true;
+    if (info.status === 'removed') delete items[id];
+    else items[id] = info;
+  }
+  useDownloads.setState({ items });
+  if (isWorthSaving) writeJson(SAVED, items);
+}
+
+export function replaceDownloads(all: readonly DownloadInfo[]): void {
+  const items = Object.fromEntries(all.map(({ id, ...info }) => [id, info]));
+  useDownloads.setState({ items });
+  writeJson(SAVED, items);
+}
+
+/** The cover kept next to a downloaded song, for the time without the internet. */
+export function useSavedCover(trackId: string | undefined): string | null | undefined {
+  return useDownloads((state) => (trackId ? state.items[trackId]?.cover : undefined));
+}
+
+export function useDownloadStatus(trackId: string): DownloadInfo['status'] | undefined {
+  return useDownloads((state) => state.items[trackId]?.status);
+}
+
+/** What a download button shows. */
+export function stageOf(item: DownloadItem | undefined): 'none' | 'coming' | 'done' {
+  if (item?.status === 'done') return 'done';
+  return item?.status === 'queued' || item?.status === 'active' ? 'coming' : 'none';
+}
+
+/** The same for a whole list: how much of it is on the phone. Files of the phone do not count. */
+export function progressOf(items: Readonly<Record<string, DownloadItem>>, tracks: readonly Track[]) {
+  let all = 0;
+  let have = 0;
+  let isComing = false;
+  for (const { id, source } of tracks) {
+    if (source === 'local') continue;
+    all++;
+    const item = items[id];
+    const stage = stageOf(item);
+    if (stage === 'done') have++;
+    if (stage === 'coming') {
+      isComing = true;
+      have += (item?.percent ?? 0) / 100;
+    }
+  }
+  const stage = isComing ? 'coming' : all > 0 && have === all ? 'done' : 'none';
+  return { stage, part: all > 0 ? have / all : 0 } as const;
+}

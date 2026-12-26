@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'io.github.liximiya.holyplayer'
+version = '0.1.0'
+
+android {
+  namespace "io.github.liximiya.holyplayer"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  def media3 = "1.11.2"
+
+  implementation 'com.facebook.react:react-android'
+  implementation "androidx.media3:media3-exoplayer:$media3"
+  implementation "androidx.media3:media3-exoplayer-hls:$media3"
+  implementation "androidx.media3:media3-session:$media3"
+  implementation "androidx.media3:media3-datasource-okhttp:$media3"
+}

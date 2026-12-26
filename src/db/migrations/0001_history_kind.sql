@@ -1,0 +1,1 @@
+ALTER TABLE `history` ADD `kind` text DEFAULT 'chosen' NOT NULL;

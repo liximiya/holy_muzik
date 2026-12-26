@@ -1,0 +1,161 @@
+<!doctype html>
+<meta charset="utf-8" />
+<!--
+  The icon of the app: a gothic H (Grenze Gotisch, OFL) under its halo.
+  The part after # chooses the layer: icon, back, front, mono, splash.
+
+  msedge --headless --hide-scrollbars --default-background-color=00000000 \
+         --window-size=1024,1024 --screenshot=icon.png "file:///…/scripts/icon.html#icon"
+
+  icon → assets/icon.png, back → icon-background.png, front → icon-foreground.png,
+  mono → icon-monochrome.png, splash → splash.png
+-->
+<style>
+  html,
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: transparent;
+  }
+  canvas,
+  svg,
+  div {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1024px;
+    height: 1024px;
+  }
+</style>
+<body>
+  <script>
+    const SIZE = 1024;
+    const LETTER =
+      'M8.2 -53 2.7 -55V-60.5Q4.4 -60.7 6.75 -60.95Q9.1 -61.2 11.45 -61.45Q13.8 -61.7 15.55 -61.85Q17.3 -62 17.8 -61.9Q18.7 -61.6 19.55 -60.75Q20.4 -59.9 21.1 -58.9Q21.8 -57.9 21.9 -57.4V-7.7L29.3 -5.7L26.5 -0.3Q24.9 -0.2 22.65 0.1Q20.4 0.4 18.25 0.65Q16.1 0.9 14.5 1.05Q12.9 1.2 12.4 1.1Q11.6 0.8 10.65 -0.05Q9.7 -0.9 9.05 -1.85Q8.4 -2.8 8.2 -3.3ZM41.5 -53 36.5 -55V-60.5Q38.8 -60.8 41.95 -61.15Q45.1 -61.5 47.75 -61.75Q50.4 -62 51.1 -61.9Q52 -61.6 52.9 -60.75Q53.8 -59.9 54.45 -58.9Q55.1 -57.9 55.2 -57.4V-7.7L60.7 -5.8V-0.3Q59 -0.1 56.65 0.2Q54.3 0.5 51.95 0.75Q49.6 1 47.85 1.1Q46.1 1.2 45.7 1.1Q44.8 0.8 43.9 -0.1Q43 -1 42.35 -1.95Q41.7 -2.9 41.5 -3.3ZM27 -34.7 43.7 -35.5V-26.9L27 -27.7ZM28.5 -60.7H31.7V-11.4Q31.7 -10.8 31.05 -9.25Q30.4 -7.7 29.3 -5.7H26.4V-53.6Q26.4 -54.5 27.05 -56.45Q27.7 -58.4 28.5 -60.7Z';
+    /** Left, top, right and bottom of the letter. */
+    const BOX = [2.7, -61.94, 60.7, 1.15];
+
+    /** The same light as in modules/holy-player (Lamp.kt), at one moment. */
+    const LIGHT = `
+      precision highp float;
+      uniform vec4 ring;
+      uniform float width, reach, fall, tilt;
+      const vec3 TINT = vec3(1., .61, .27);
+      const float LEVEL = .62, TIME = 2.2, SIZE = 1024.;
+
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+      /** Distance to an ellipse. */
+      float ellipse(vec2 p, vec2 r) {
+        p = abs(p);
+        vec2 t = vec2(.7071);
+        float c = r.x * r.x - r.y * r.y;
+        for (int i = 0; i < 3; i++) {
+          vec2 e = c * vec2(t.x * t.x * t.x / r.x, -t.y * t.y * t.y / r.y);
+          vec2 q = p - e;
+          t = normalize(clamp((q * (length(r * t - e) / max(length(q), 1e-4)) + e) / r, 0., 1.) + 1e-5);
+        }
+        return length(p - r * t);
+      }
+
+      float spread(float d) {
+        return exp(-d / (width * 1.15)) * .62 + exp(-d / (reach * .24)) * (.25 + .24 * LEVEL)
+          + exp(-d / (reach * .8)) * (.09 + .13 * LEVEL);
+      }
+
+      void main() {
+        vec2 p = vec2(gl_FragCoord.x, SIZE - gl_FragCoord.y);
+        vec2 from = p - ring.xy;
+        vec2 q = vec2(cos(tilt) * from.x + sin(tilt) * from.y, cos(tilt) * from.y - sin(tilt) * from.x);
+        float d = ellipse(q, ring.zw);
+        float a = atan(q.y / ring.w, q.x / ring.z);
+        float front = .5 + .5 * sin(a);
+        float flow = .5 + .5 * sin(a * 2. - TIME * .9 + 1.3 * sin(a + TIME * .37));
+        float thread = width * mix(.42, 1., front) * (1. + .1 * LEVEL);
+        float core = smoothstep(thread * .5 + 1.2, thread * .5 - 1.2, d);
+        float power = .62 + .38 * LEVEL;
+        // The far side is seen through the ring, so its light is dimmer.
+        float far = d + 2. * abs(q.y);
+        float glow = q.y > 0. ? spread(d) + .65 * spread(far) : .65 * spread(d) + spread(far);
+        glow *= .86 + .28 * flow;
+        vec3 hot = mix(TINT, vec3(1.), .55 + .45 * front * (.75 + .25 * flow));
+        vec3 c = hot * core * mix(.58, 1., front) + TINT * glow * power * (1. - core * .8);
+        // The light that falls on the letter.
+        float below = max(0., (from.y - ring.w * .4) / fall);
+        float side = q.x / (ring.z * 1.55);
+        c += TINT * smoothstep(0., .1, below) * exp(-below * 2.6 - side * side * 1.6) * .42 * power;
+        vec2 rest = min(p, vec2(SIZE) - p);
+        c *= smoothstep(0., reach * .35, min(rest.x, rest.y));
+        c += (hash(p) - .5) * .0063 * step(.004, max(c.r, max(c.g, c.b)));
+        c = clamp(c, 0., 1.);
+        gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
+      }`;
+
+    function lamp({ ring, ...numbers }) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = SIZE;
+      document.body.append(canvas);
+      const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, antialias: false });
+      const program = gl.createProgram();
+      const corner = 'attribute vec2 at; void main() { gl_Position = vec4(at, 0, 1); }';
+      for (const [type, source] of [
+        [gl.VERTEX_SHADER, corner],
+        [gl.FRAGMENT_SHADER, LIGHT],
+      ]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+      }
+      gl.linkProgram(program);
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const at = gl.getAttribLocation(program, 'at');
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform4f(gl.getUniformLocation(program, 'ring'), ...ring);
+      for (const [name, value] of Object.entries(numbers)) {
+        gl.uniform1f(gl.getUniformLocation(program, name), value);
+      }
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    const add = (html) => document.body.insertAdjacentHTML('beforeend', html);
+
+    /** The letter under its halo; `scale` leaves room for the masks of launchers. */
+    function mark(scale, isFlat = false) {
+      const [left, top, right] = BOX;
+      const middle = SIZE / 2;
+      const size = (scale * 640) / -top;
+      const x = middle - ((left + right) / 2) * size;
+      const y = middle + scale * 392;
+      add(`<svg><defs><linearGradient id="lit" gradientUnits="userSpaceOnUse" x1="0" y1="${top}" x2="0" y2="0">
+        <stop offset="0" stop-color="#FFDDB0"/><stop offset=".16" stop-color="#FFF6EA"/>
+        <stop offset=".42" stop-color="#F4EFEA"/><stop offset="1" stop-color="#77716C"/></linearGradient></defs>
+        <path transform="translate(${x} ${y}) scale(${size})" d="${LETTER}" fill="${isFlat ? '#fff' : 'url(#lit)'}"/></svg>`);
+      const ring = [middle, middle - scale * 294, scale * 318, scale * 80];
+      if (!isFlat) {
+        return lamp({ ring, width: scale * 31, reach: scale * 150, fall: scale * 520, tilt: -0.087 });
+      }
+      const [cx, cy, rx, ry] = ring;
+      add(`<svg><ellipse transform="rotate(-5 ${cx} ${cy})" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"
+        fill="none" stroke="#fff" stroke-width="${scale * 34}"/></svg>`);
+    }
+
+    function back() {
+      add(
+        '<div style="background: radial-gradient(75% 62% at 50% 24%, #46260f 0, #1d0f06 42%, #070403 78%, #000 100%)"></div>',
+      );
+    }
+
+    const layers = {
+      icon: () => (back(), mark(0.86)),
+      back,
+      front: () => mark(0.6),
+      mono: () => mark(0.6, true),
+      splash: () => mark(0.62),
+    };
+    (layers[location.hash.slice(1)] ?? layers.icon)();
+  </script>
+</body>

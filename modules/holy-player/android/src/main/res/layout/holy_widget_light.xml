@@ -1,0 +1,4 @@
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:autoStart="true" android:flipInterval="2100" android:inAnimation="@anim/holy_light_in" android:outAnimation="@anim/holy_light_out">
+  <ImageView android:id="@+id/holy_widget_glow" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
+  <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" />
+</ViewFlipper>
