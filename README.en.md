@@ -1,32 +1,50 @@
 <div align="center">
 
-<img src="assets/icon.png" width="112" alt="">
+<img src="docs/images/icon.webp" width="120" alt="">
 
 # Holy
 
-An open-source music player for Android and Android TV.
-Searches several services at once, shows lyrics, plays offline. No account needed, no ads.
+**A music player**<br>
+Searches several services at once, shows lyrics, plays offline.<br>
+No account needed. No ads.
 
-[Download APK](../../releases/latest) · [Русский](README.md) · [Add your own source](docs/providers.md)
+<h3><a href="https://github.com/liximiya/holy_muzik/releases/latest">Download APK</a> <a>·</a> <a href="https://github.com/liximiya/holy_muzik/blob/main/README.md">Russian docs</a></h3>
+
+<br>
+
+<img src="docs/images/tv-tour.webp" width="100%">
 
 </div>
 
-<!-- screenshots -->
-
 ## What it does
 
-- Searches YouTube Music, SoundCloud, Yandex Music, Deezer, Apple Music, Audius and the files on your phone at once. You can also search by a line from a song.
-- If a service has no audio, the same recording is looked up on other services.
-- Recommendations based on your likes and listening: weekly finds, daily mixes, "My stream". Any song or artist can be excluded.
+**Finds**
+- Searches YouTube Music, SoundCloud, Yandex Music, Deezer, Apple Music, Audius and the files on your phone at once.
+- Finds a song by a line from it if you forgot the title.
+- If a service has no audio, finds the same recording on another one.
+
+**Suggests**
+- "My stream", "Finds of the week" and daily mixes based on your likes and listening.
 - Playlists by mood, genre and decade.
-- Artist pages with songs, albums, singles and similar artists.
-- Lyrics with line highlighting. Tap a line to jump to it. Line timing is adjusted to the recording, including sped up and slowed versions.
-- Downloads of songs, albums and playlists with lyrics and covers.
-- Playlist import by link from Spotify, YouTube Music, SoundCloud, Deezer, Apple Music and Yandex Music. Liked songs can be imported from Spotify, SoundCloud, Deezer and Yandex Music. Lists and files work too: CSV, M3U, the Spotify data archive.
+- Any song or artist can be excluded from recommendations.
+
+**Shows lyrics**
+- The current line is highlighted, and a tap on any line jumps to it.
+- Line timing is adjusted to the recording, even if it is sped up or slowed down.
+
+**Plays offline**
+- Downloads songs, albums and playlists with lyrics and covers.
+- Plays music stored on the phone. You can change the title, artist and cover of a file.
+
+**Brings your music over**
+- Playlists by link from Spotify, YouTube Music, SoundCloud, Deezer, Apple Music and Yandex Music.
+- Liked songs from Spotify, SoundCloud, Deezer and Yandex Music.
+- Lists and files: CSV, M3U, the Spotify data archive.
+
+**And the rest**
 - Your own playlists: cover, order of songs, merging two into one.
-- Music on the phone: edit the title, artist and cover, hide or delete a file.
-- Notification with like and repeat, lock screen, headphone buttons, sleep timer, volume levelling, two widgets.
-- Remote control on Android TV. Import from other players works only on a phone.
+- Notification with like and repeat, lock screen, headphone buttons, two widgets.
+- Sleep timer and volume levelling.
 - English and Russian, tablets and landscape mode.
 
 ## Where the music comes from
@@ -50,11 +68,18 @@ Likes, history and playlists are stored only on the phone. Network requests go t
 
 ## Install
 
-Download the APK from [Releases](../../releases/latest). Android 7.0 or newer is required.
+1. Open the [latest release](../../releases/latest).
+2. Download the file for your device:
 
-- `arm64-v8a`: almost any phone
-- `armeabi-v7a`: TVs, TV boxes, old phones
-- `universal`: works everywhere but is larger
+| File | For |
+| --- | --- |
+| `arm64-v8a` | almost any phone |
+| `armeabi-v7a` | TVs, TV boxes, old phones |
+| `universal` | works everywhere but is larger |
+
+3. Open the downloaded file on the device.
+
+Android 7.0 or newer is required. When a new version comes out, the app offers to update.
 
 ## Build it yourself
 
@@ -71,11 +96,27 @@ npx expo run:android --variant release    # a fast build for your phone
 
 The app does not run in Expo Go because it uses its own native module.
 
-On Windows keep the project in a folder with a short path such as `C:\dev\holy_muzik`. The build fails with paths over 260 characters.
+<details>
+<summary>Building on Windows</summary>
 
-`./gradlew assembleRelease -PholySplitApk=true` in `android` makes a separate APK for each processor. To sign with your own key put `holyKeystoreFile`, `holyKeystorePassword`, `holyKeyAlias` and `holyKeyPassword` into `~/.gradle/gradle.properties`, never into the repository.
+Keep the project in a folder with a short path such as `C:\dev\holy_muzik`. The build fails with paths over 260 characters.
 
-## How it works
+</details>
+
+<details>
+<summary>A separate APK for each processor and your own signature</summary>
+
+```bash
+cd android
+./gradlew assembleRelease -PholySplitApk=true
+```
+
+Without any setup the build is signed with the debug key. To sign with your own, put `holyKeystoreFile`, `holyKeystorePassword`, `holyKeyAlias` and `holyKeyPassword` into `~/.gradle/gradle.properties`, never into the repository.
+
+</details>
+
+<details>
+<summary><b>How it works inside</b></summary>
 
 - `src/app`: screens (Expo Router)
 - `src/components`: parts of the screens
@@ -89,6 +130,8 @@ The audio address is requested right before a song starts. `SourceResolver` trie
 
 Music plays in native code, so JavaScript does not run in the background. Songs load in three-minute parts, and played songs are read from disk. On slow phones the blur and some animations are off.
 
+</details>
+
 ## Contributing
 
 ```bash
@@ -100,4 +143,4 @@ See [docs/providers.md](docs/providers.md) (in Russian) for how to add a music s
 
 ## License
 
-[MIT](LICENSE). Rights to the music belong to its authors, service names belong to their owners. The project is not affiliated with them.
+[MIT](LICENSE).
