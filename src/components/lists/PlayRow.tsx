@@ -18,12 +18,14 @@ interface Props {
   tint?: string;
   /** Said next to the button. */
   note?: string;
+  /** The app has put this list together. */
+  isOffered?: boolean;
   /** More buttons after "Shuffle". */
   children?: ReactNode;
 }
 
 /** What every list of songs begins with: the button that starts it, and what else can be done with all of it. */
-export function PlayRow({ tracks, title, tint, note, children }: Props) {
+export function PlayRow({ tracks, title, tint, note, isOffered, children }: Props) {
   const t = useT();
   const isMine = useIsListPlaying(title, tracks);
   return (
@@ -33,7 +35,7 @@ export function PlayRow({ tracks, title, tint, note, children }: Props) {
         label={t('collection.play')}
         isPlaying={isMine}
         tint={tint}
-        onPress={() => void (isMine ? togglePlay() : playTracks(tracks, 0, { title }))}
+        onPress={() => void (isMine ? togglePlay() : playTracks(tracks, 0, { title, isOffered }))}
       />
       <Text variant="label" tone="secondary" numberOfLines={1} style={styles.note}>
         {note}
@@ -42,7 +44,7 @@ export function PlayRow({ tracks, title, tint, note, children }: Props) {
         icon={Shuffle}
         label={t('collection.shuffle')}
         isRaised
-        onPress={() => void playTracks(tracks, 0, { title, shuffle: true })}
+        onPress={() => void playTracks(tracks, 0, { title, isOffered, shuffle: true })}
       />
       {children}
     </View>

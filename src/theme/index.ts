@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { Easing } from 'react-native-reanimated';
 
 /** Glass over living colour. All the colour in the app comes from the covers. */
@@ -44,15 +45,18 @@ export const GUTTER = 20;
 
 const FONT = 'Onest';
 
+/** Before Android 9 there are two weights only, and everything between them would look like the lighter one. */
+export const semibold = Number(Platform.Version) < 28 ? '700' : '600';
+
 /** Large text is set tighter, small text looser: otherwise both read unevenly. */
 export const typography = {
   display: { fontFamily: FONT, fontWeight: '700', fontSize: 32, lineHeight: 38, letterSpacing: -0.9 },
   title: { fontFamily: FONT, fontWeight: '700', fontSize: 23, lineHeight: 29, letterSpacing: -0.5 },
-  heading: { fontFamily: FONT, fontWeight: '600', fontSize: 19, lineHeight: 25, letterSpacing: -0.3 },
+  heading: { fontFamily: FONT, fontWeight: semibold, fontSize: 19, lineHeight: 25, letterSpacing: -0.3 },
   body: { fontFamily: FONT, fontWeight: '500', fontSize: 16, lineHeight: 22, letterSpacing: -0.1 },
-  label: { fontFamily: FONT, fontWeight: '600', fontSize: 15, lineHeight: 20, letterSpacing: -0.1 },
+  label: { fontFamily: FONT, fontWeight: semibold, fontSize: 15, lineHeight: 20, letterSpacing: -0.1 },
   caption: { fontFamily: FONT, fontWeight: '500', fontSize: 13, lineHeight: 18, letterSpacing: 0 },
-  micro: { fontFamily: FONT, fontWeight: '600', fontSize: 11, lineHeight: 14, letterSpacing: 0.1 },
+  micro: { fontFamily: FONT, fontWeight: semibold, fontSize: 11, lineHeight: 14, letterSpacing: 0.1 },
 } as const;
 
 export const motion = {

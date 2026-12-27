@@ -4,10 +4,13 @@ import { Share, StyleSheet, View } from 'react-native';
 import {
   AddToEnd,
   AddToList,
+  Ban,
   CheckAll,
   Download,
   Heart,
+  Lyrics,
   Moon,
+  Pencil,
   Person,
   PlayNext,
   Radio,
@@ -20,11 +23,14 @@ import { Text } from '@/components/ui/Text';
 import { TrackCover } from '@/components/ui/TrackCover';
 import { artistName, errorKey, useT } from '@/i18n';
 import { sourceName } from '@/i18n/sourceName';
+import { device } from '@/lib/device';
 import { showToast } from '@/lib/toast';
 import { shareUrl } from '@/lib/shareUrl';
 import type { Track } from '@/providers/types';
+import { useSingers } from '@/services/artists';
 import { download, removeDownloads } from '@/services/downloads';
-import { openArtist } from '@/services/openArtist';
+import { useLyrics } from '@/services/lyrics';
+import { openArtist, openEditor } from '@/services/openArtist';
 import { addToQueue, playNext, playTracks } from '@/services/player/controller';
 import { similarTracks } from '@/services/player/similar';
 import { removeSongs } from '@/services/playlists';
@@ -47,6 +53,8 @@ export function TrackMenu({ track, playlistId, onChoose }: Props) {
   const isLiked = useIsLiked(track.id);
   const status = useDownloadStatus(track.id);
   const isPlaying = usePlayer((state) => selectTrack(state)?.id === track.id);
+  const { lyrics } = useLyrics(isPlaying ? track : undefined);
+  const [singer, ...others] = useSingers(track);
 
   /** Closes the menu at once and does the work after it. */
   const act = (action: () => Promise<unknown> | void) => () => {
@@ -124,26 +132,49 @@ export function TrackMenu({ track, playlistId, onChoose }: Props) {
           await playTracks([track, ...(await similarTracks([track]))], 0, { title: t('track.radio') });
         })}
       />
-      {track.artist !== '' && (
+      {singer !== undefined && (
         <MenuItem
           icon={Person}
           title={t('track.findArtist')}
-          onPress={act(() => openArtist(track, router))}
+          onPress={
+            others.length > 0
+              ? () => openSheet({ kind: 'artists', track })
+              : act(() => openArtist(singer, router, track.title))
+          }
         />
       )}
+      {/* What is loved or lies on the phone is not something the app has offered. */}
+      {!isLiked && track.source !== 'local' && (
+        <MenuItem icon={Ban} title={t('track.refuse')} onPress={() => openSheet({ kind: 'refuse', track })} />
+      )}
+      {track.source === 'local' && (
+        <>
+          <MenuItem icon={Pencil} title={t('phone.edit')} onPress={act(() => openEditor(track, router))} />
+          <MenuItem
+            icon={Trash}
+            title={t('common.delete')}
+            onPress={() => openSheet({ kind: 'removePhoneSongs', tracks: [track] })}
+          />
+        </>
+      )}
       {onChoose && <MenuItem icon={CheckAll} title={t('choice.begin')} onPress={act(onChoose)} />}
+      {lyrics && lyrics.lines.length > 0 && (
+        <MenuItem icon={Lyrics} title={t('lyrics.move')} onPress={() => openSheet({ kind: 'moveWords' })} />
+      )}
       {isPlaying && (
         <MenuItem icon={Moon} title={t('player.sleep')} onPress={() => openSheet({ kind: 'sleep' })} />
       )}
-      <MenuItem
-        icon={ShareSign}
-        title={t('track.share')}
-        onPress={act(() =>
-          Share.share({ message: `${track.artist} — ${track.title}\n${shareUrl(track)}` }).then(
-            () => undefined,
-          ),
-        )}
-      />
+      {/* There is nobody on a television to send it to. */}
+      {!device.isTv && (
+        <MenuItem
+          icon={ShareSign}
+          title={t('track.share')}
+          onPress={act(() => {
+            const name = [track.artist, track.title].filter(Boolean).join(' — ');
+            return Share.share({ message: `${name}\n${shareUrl(track)}` }).then(() => undefined);
+          })}
+        />
+      )}
     </View>
   );
 }

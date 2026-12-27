@@ -7,7 +7,6 @@ import {
   useTapGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
-  FadeIn,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -16,7 +15,9 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { MINI_COVER_RADIUS } from '@/components/dock/MiniPlayer';
+import { Appear } from '@/components/ui/Appear';
 import { TrackCover } from '@/components/ui/TrackCover';
+import { device } from '@/lib/device';
 import type { Track } from '@/providers/types';
 import { skipTo } from '@/services/player/controller';
 import { usePlayer } from '@/store/player';
@@ -25,6 +26,12 @@ import { motion, radius, size } from '@/theme';
 
 import type { PlayerLayout } from './layout';
 import { useDrag } from './useDrag';
+
+/**
+ * Android 7 does not make the round corners smaller together with what they are cut from. There the
+ * picture itself has them, and does not turn into a disc on its way to the dock.
+ */
+const canCut = device.sdk >= 26;
 
 /** Part of the way to the next cover after which it wins. */
 const ENOUGH = 0.22;
@@ -173,7 +180,6 @@ interface DeckCoverProps {
 
 function DeckCover({ track, number, at, step, layout, isCurrent }: DeckCoverProps) {
   const { mini, full, thumb, isLandscape } = layout;
-
   const place = useAnimatedStyle(() => {
     const distance = number - at.get();
     const far = Math.min(1, Math.abs(distance));
@@ -197,14 +203,21 @@ function DeckCover({ track, number, at, step, layout, isCurrent }: DeckCoverProp
   }));
 
   return (
-    <Animated.View entering={FadeIn.duration(260)} style={[StyleSheet.absoluteFill, place]}>
-      <Animated.View style={[StyleSheet.absoluteFill, shadow]}>
-        <View style={[StyleSheet.absoluteFill, styles.shadow]} />
+    <Appear style={StyleSheet.absoluteFill}>
+      <Animated.View style={[StyleSheet.absoluteFill, place]}>
+        <Animated.View style={[StyleSheet.absoluteFill, shadow]}>
+          <View style={[StyleSheet.absoluteFill, styles.shadow]} />
+        </Animated.View>
+        <Animated.View style={[{ width: full.size, height: full.size }, canCut && [styles.frame, corners]]}>
+          <TrackCover
+            track={track}
+            size={full.size}
+            previewSize={size.miniCover}
+            radius={canCut ? 0 : radius.card}
+          />
+        </Animated.View>
       </Animated.View>
-      <Animated.View style={[styles.frame, { width: full.size, height: full.size }, corners]}>
-        <TrackCover track={track} size={full.size} previewSize={size.miniCover} radius={0} />
-      </Animated.View>
-    </Animated.View>
+    </Appear>
   );
 }
 

@@ -1,8 +1,3 @@
-/// <reference types="node" />
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
-
-import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setHttpTransport } from '@/lib/http';
@@ -11,6 +6,8 @@ import { SoundCloudProvider } from '@/providers/SoundCloudProvider';
 import type { Track } from '@/providers/types';
 import { YandexMusicProvider } from '@/providers/YandexMusicProvider';
 import { LIKED_PAGE, readPage, readSongs, waitForSignIn, type Reading } from '@/services/import/spotifyPage';
+
+import { migrate, openDatabase } from './database';
 
 const state = vi.hoisted(() => ({ db: undefined as unknown }));
 vi.mock('@/db/client', () => ({
@@ -127,6 +124,13 @@ describe('favourite songs of a listener', () => {
     expect(tracks.map(({ sourceId }) => sourceId)).toEqual(['5', '6']);
     expect(steps).toEqual([[2, 2]]);
     expect(asked.some((url) => url.includes('track-ids=5,6'))).toBe(true);
+  });
+
+  it('Yandex: nobody has such a login', async () => {
+    setHttpTransport(async (url) => ({ status: 400, url, body: '{"error":{}}' }));
+    await expect(new YandexMusicProvider().getFavourites('nobody')).rejects.toMatchObject({
+      code: 'not_found',
+    });
   });
 });
 
@@ -313,28 +317,10 @@ describe('the page of Spotify', () => {
   });
 });
 
-const folder = new URL('../src/db/migrations/', import.meta.url);
-
-/** The real tables in memory, through the same drizzle queries as on the phone. */
 function open(): void {
-  const sqlite = new DatabaseSync(':memory:');
-  for (const name of readdirSync(folder)
-    .filter((file) => file.endsWith('.sql'))
-    .sort()) {
-    for (const statement of readFileSync(new URL(name, folder), 'utf8').split('--> statement-breakpoint')) {
-      sqlite.exec(statement);
-    }
-  }
-  state.db = drizzle(async (query, params, method) => {
-    const statement = sqlite.prepare(query);
-    if (method === 'run') {
-      statement.run(...params);
-      return { rows: [] };
-    }
-    statement.setReturnArrays(true);
-    const rows = statement.all(...params) as unknown as unknown[][];
-    return { rows: method === 'get' ? (rows[0] ?? []) : rows };
-  });
+  const { sqlite, db } = openDatabase();
+  migrate(sqlite);
+  state.db = db;
 }
 
 function song(source: 'spotify' | 'soundcloud', id: string, more: Partial<Track> = {}): Track {

@@ -49,14 +49,40 @@ export async function startUpdate({ file }: Release): Promise<void> {
     const path = await HolyPlayer.downloadUpdate(file.url, file.sha256);
     if (useProgress.getState().stage !== 'loading') return;
     useProgress.setState({ stage: 'installing', part: 1 });
-    await HolyPlayer.installUpdate(path);
-    // Android now asks for the last word in its own window; if the answer is no, all this can be repeated.
+    await onScreen();
+    if (useProgress.getState().stage !== 'installing') return;
+    // Android asks for the last word in its own window. After a no all this can be repeated.
+    const isAgreed = await Promise.race([HolyPlayer.installUpdate(path), isBack()]);
+    if (!isAgreed) useProgress.setState({ stage: 'offer', part: 0 });
   } catch {
-    // Cancelled by the user, or there is no connection.
+    // Cancelled by the user, or there is no connection, or no room.
     if (useProgress.getState().stage !== 'offer') useProgress.setState({ stage: 'failed', part: 0 });
   } finally {
     progress.remove();
   }
+}
+
+/** The window of Android opens only over the app itself, and the user may be somewhere else by now. */
+function onScreen(): Promise<void> {
+  if (AppState.currentState === 'active') return Promise.resolve();
+  return new Promise((resolve) => {
+    const watch = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      watch.remove();
+      resolve();
+    });
+  });
+}
+
+/** Some versions of Android do not tell that the user has closed its window without an answer. */
+function isBack(): Promise<false> {
+  return new Promise((resolve) => {
+    const watch = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      watch.remove();
+      resolve(false);
+    });
+  });
 }
 
 export function cancelUpdate(): void {

@@ -11,9 +11,9 @@
   <string name="holy_pause">Пауза</string>
   <string name="holy_next">Следующая песня</string>
   <string name="holy_previous">Предыдущая песня</string>
-  <string name="holy_nothing">Здесь будет твоя музыка</string>
+  <string name="holy_nothing">Здесь будет ваша музыка</string>
   <string name="holy_widget_cover">Обложка</string>
-  <string name="holy_widget_cover_about">Обложка под нимбом</string>
+  <string name="holy_widget_cover_about">Обложка с названием песни</string>
   <string name="holy_widget_player">Плеер с текстом</string>
   <string name="holy_widget_player_about">Песня, её текст строка за строкой и кнопки</string>
   <string name="holy_shortcut_stream">Мой поток</string>

@@ -1,7 +1,8 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeInDown, FadeOutUp, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { FadeOutUp, useAnimatedStyle } from 'react-native-reanimated';
 
+import { Appear } from '@/components/ui/Appear';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Lyrics, Queue } from '@/components/ui/icons';
@@ -20,7 +21,7 @@ import {
   sungAt,
   usePlayerView,
 } from '@/store/playerView';
-import { GUTTER, motion, radius, size, typography } from '@/theme';
+import { GUTTER, radius, size, typography } from '@/theme';
 
 import { LINE_AT, PANEL, type PlayerLayout } from './layout';
 import { WORDS_SIZE } from './LyricsView';
@@ -116,15 +117,12 @@ export function LyricPanel({
         >
           <Animated.View style={[styles.window, flying]}>
             {/* The next line waits until the last one is almost gone: two at once cannot be read. */}
-            <Animated.View
-              key={`${track.id}${active}`}
-              entering={FadeInDown.delay(80).duration(280).easing(motion.easeOut)}
-              exiting={FadeOutUp.duration(110)}
-              style={styles.line}
-            >
-              <Text variant="label" numberOfLines={2} style={styles.text}>
-                {line === '' ? '♪' : text}
-              </Text>
+            <Animated.View key={`${track.id}${active}`} exiting={FadeOutUp.duration(110)} style={styles.line}>
+              <Appear y={25} duration={280} delay={80}>
+                <Text variant="label" numberOfLines={2} style={styles.text}>
+                  {line === '' ? '♪' : text}
+                </Text>
+              </Appear>
             </Animated.View>
           </Animated.View>
         </Pressable>

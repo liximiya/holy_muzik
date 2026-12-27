@@ -19,6 +19,8 @@ export interface Settings {
   levelling: boolean;
   cacheMb: number;
   glass: GlassMode;
+  /** The sign opens its wings when the app is opened. */
+  intro: boolean;
   /** How many times in a row this phone did not keep up with real glass, and in which version of the app. */
   heavy: { version: string; times: number };
   /** Keep playing similar tracks when the queue ends. */
@@ -38,6 +40,7 @@ const defaults: Settings = {
   levelling: true,
   cacheMb: 512,
   glass: 'auto',
+  intro: true,
   heavy: { version: '', times: 0 },
   autoplay: true,
   disabledSources: [],

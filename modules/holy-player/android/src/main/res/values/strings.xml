@@ -13,7 +13,7 @@
   <string name="holy_previous">Previous song</string>
   <string name="holy_nothing">Your music will be here</string>
   <string name="holy_widget_cover">Cover</string>
-  <string name="holy_widget_cover_about">The cover under its halo</string>
+  <string name="holy_widget_cover_about">The cover and the name on it</string>
   <string name="holy_widget_player">Player with lyrics</string>
   <string name="holy_widget_player_about">The song, its lyrics as they are sung, and the buttons</string>
   <string name="holy_shortcut_stream">My stream</string>

@@ -5,7 +5,6 @@ import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   Extrapolation,
-  FadeIn,
   interpolate,
   useAnimatedRef,
   useAnimatedStyle,
@@ -14,11 +13,12 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LatestRelease } from '@/components/artist/LatestRelease';
+import { LoveArtist } from '@/components/artist/LoveArtist';
 import { Picture } from '@/components/lists/Hero';
 import { PlayRow } from '@/components/lists/PlayRow';
 import { CollectionShelf } from '@/components/lists/Shelf';
-import { TopBar } from '@/components/lists/TrackListScreen';
 import { TrackRow } from '@/components/lists/TrackRow';
+import { Appear } from '@/components/ui/Appear';
 import { Failure } from '@/components/ui/Failure';
 import { IconButton } from '@/components/ui/IconButton';
 import { Radio } from '@/components/ui/icons';
@@ -26,11 +26,11 @@ import { RowPlaceholders } from '@/components/ui/Placeholder';
 import { Screen } from '@/components/ui/Screen';
 import { SectionTitle } from '@/components/ui/Section';
 import { Text } from '@/components/ui/Text';
+import { BELOW_BAR, TopBar } from '@/components/ui/TopBar';
 import { useChoosing } from '@/hooks/useChoosing';
 import { useDock, useRoom } from '@/hooks/useDock';
 import { useTint } from '@/hooks/useTint';
-import { errorKey, useLanguage, useT } from '@/i18n';
-import { formatCount } from '@/lib/format';
+import { errorKey, listenersText, useLanguage, useT } from '@/i18n';
 import { showToast } from '@/lib/toast';
 import type { CollectionSummary, Release, SourceId, Track } from '@/providers/types';
 import { artistQuery } from '@/services/artists';
@@ -38,7 +38,7 @@ import { playTracks } from '@/services/player/controller';
 import { similarTracks } from '@/services/player/similar';
 import { GUTTER } from '@/theme';
 
-type Params = { name: string; source?: SourceId; id?: string; cover?: string };
+type Params = { name: string; song?: string; source?: SourceId; id?: string; cover?: string };
 
 const NO_TRACKS: Track[] = [];
 const TOP_SONGS = 5;
@@ -48,9 +48,9 @@ export default function ArtistScreen() {
   const t = useT();
   const language = useLanguage();
   const router = useRouter();
-  const { name, source, id, cover } = useLocalSearchParams<Params>();
+  const { name, song, source, id, cover } = useLocalSearchParams<Params>();
   const { data, error, isLoading, refetch } = useQuery(
-    artistQuery({ name, ref: source && id ? { source, sourceId: id } : undefined }),
+    artistQuery({ name, song, ref: source && id ? { source, sourceId: id } : undefined }),
   );
   const { width, height } = useRoom();
   const { contentPadding } = useDock();
@@ -63,7 +63,7 @@ export default function ArtistScreen() {
 
   const insets = useSafeAreaInsets();
   // Without a photo the name begins right under the way back.
-  const photoHeight = photo ? Math.min(width * 1.12, height * 0.6) : insets.top + 78;
+  const photoHeight = photo ? Math.min(width * 1.12, height * 0.6) : insets.top + BELOW_BAR + 26;
   const scroll = useAnimatedRef<Animated.ScrollView>();
   const offset = useScrollOffset(scroll);
   const [isScrolled, setScrolled] = useState(false);
@@ -74,7 +74,9 @@ export default function ArtistScreen() {
   }));
 
   const onPress = (index: number) => void playTracks(tracks, index, { title });
-  const popular = useMemo(() => tracks.slice(0, TOP_SONGS), [tracks]);
+  // Without a page in a catalog there is nowhere to see the rest.
+  const isInCatalog = !!data?.sourceId;
+  const popular = useMemo(() => (isInCatalog ? tracks.slice(0, TOP_SONGS) : tracks), [isInCatalog, tracks]);
   const onChoose = useChoosing(popular, title);
   const radio = () => {
     const seeds = tracks.slice(0, 3);
@@ -92,13 +94,22 @@ export default function ArtistScreen() {
     });
 
   return (
-    <Screen mesh={tint?.mesh} melt={isScrolled ? 46 : 0} over={<TopBar title={title} isSolid={isScrolled} />}>
+    <Screen
+      mesh={tint?.mesh}
+      melt={isScrolled ? 46 : 0}
+      over={<TopBar title={title} isScrolled={isScrolled} />}
+      toEdges
+    >
       <Animated.ScrollView
         ref={scroll}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={64}
         onScroll={({ nativeEvent }) => setScrolled(nativeEvent.contentOffset.y > photoHeight - 60)}
-        contentContainerStyle={{ paddingBottom: contentPadding }}
+        contentContainerStyle={{
+          paddingBottom: contentPadding,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        }}
       >
         <Animated.View style={[{ height: photoHeight }, away]}>
           <Picture url={photo} width={width} height={photoHeight} />
@@ -115,27 +126,26 @@ export default function ArtistScreen() {
               {title}
             </Text>
             {data?.listeners ? (
-              <Animated.View entering={FadeIn.duration(300)}>
-                <Text tone="secondary">
-                  {t('artist.listeners', { count: formatCount(data.listeners, language) })}
-                </Text>
-              </Animated.View>
+              <Appear>
+                <Text tone="secondary">{listenersText(data.listeners, t, language)}</Text>
+              </Appear>
             ) : null}
           </View>
           {tracks.length > 0 && (
             <PlayRow tracks={tracks} title={title} tint={tint?.halo}>
+              <LoveArtist name={title} artworkUrl={photo} />
               <IconButton icon={Radio} label={t('artist.radio', { name: title })} isRaised onPress={radio} />
             </PlayRow>
           )}
         </View>
 
         {isLoading && <RowPlaceholders />}
-        {error && <Failure error={error} onRetry={() => void refetch()} />}
+        {error && <Failure error={error} missing="artist.unknown" onRetry={() => void refetch()} />}
         {data && (
-          <Animated.View entering={FadeIn.duration(300)} style={styles.parts}>
+          <Appear style={styles.parts}>
             {tracks.length > 0 && (
               <PartView>
-                <SectionTitle title={t('artist.popular')} onPress={allSongs} />
+                <SectionTitle title={t('artist.popular')} onPress={isInCatalog ? allSongs : undefined} />
                 {popular.map((track, index) => (
                   <TrackRow
                     key={track.id}
@@ -153,7 +163,7 @@ export default function ArtistScreen() {
             <Part title={t('artist.playlists')} items={data.playlists} />
             <Part title={t('artist.similar')} items={data.similar} size={112} />
             <Part title={t('artist.appearsOn')} items={data.appearsOn} size={124} />
-          </Animated.View>
+          </Appear>
         )}
       </Animated.ScrollView>
     </Screen>

@@ -5,7 +5,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useDrag } from '@/components/player/useDrag';
 import { TrackCover } from '@/components/ui/TrackCover';
-import { useT } from '@/i18n';
+import { artistName, useT } from '@/i18n';
 import type { Track } from '@/providers/types';
 import { openness, openPlayer, releasePlayer, setOpen, showPlayer } from '@/store/playerView';
 import { size } from '@/theme';
@@ -31,7 +31,7 @@ export const RailSong = memo(function RailSong({ track, travel }: { track: Track
         <Level length={size.mini} isUpright />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${t('player.open')}: ${track.title}, ${track.artist}`}
+          accessibilityLabel={`${t('player.open')}: ${track.title}, ${artistName(track, t)}`}
           onPress={() => openPlayer()}
           style={styles.button}
         >

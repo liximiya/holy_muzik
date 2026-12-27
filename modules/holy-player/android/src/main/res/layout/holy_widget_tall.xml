@@ -1,14 +1,30 @@
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent">
-  <ImageView android:id="@+id/holy_widget_picture" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
-  <FrameLayout android:id="@+id/holy_widget_light" android:layout_width="match_parent" android:layout_height="match_parent" />
-  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingStart="18dp" android:paddingTop="98dp" android:paddingEnd="18dp" android:paddingBottom="6dp">
-    <ImageView android:id="@+id/holy_widget_words" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitStart" />
-    <ProgressBar android:id="@+id/holy_widget_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp" android:progressDrawable="@drawable/holy_progress" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="60dp" android:orientation="horizontal">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false">
+  <ImageView android:id="@+id/holy_widget_under" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+  <ViewFlipper android:id="@+id/holy_widget_pictures" android:layout_width="match_parent" android:layout_height="match_parent" android:inAnimation="@anim/holy_cover_in">
+    <ImageView android:id="@+id/holy_widget_picture" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+  </ViewFlipper>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:clipToPadding="false" android:gravity="bottom" android:orientation="vertical" android:paddingBottom="12dp">
+    <ViewFlipper android:id="@+id/holy_widget_names" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:inAnimation="@anim/holy_line_in" android:measureAllChildren="false" android:outAnimation="@anim/holy_line_out">
+      <ImageView android:id="@+id/holy_widget_name_a" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" />
+      <ImageView android:id="@+id/holy_widget_name_b" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" />
+    </ViewFlipper>
+    <ViewFlipper android:id="@+id/holy_widget_verses" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:layout_marginTop="-10dp" android:inAnimation="@anim/holy_words_in" android:measureAllChildren="false" android:outAnimation="@anim/holy_words_out">
+      <ImageView android:id="@+id/holy_widget_verse_a" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" />
+      <ImageView android:id="@+id/holy_widget_verse_b" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" />
+    </ViewFlipper>
+    <ProgressBar android:id="@+id/holy_widget_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginStart="18dp" android:layout_marginTop="8dp" android:layout_marginEnd="18dp" android:progressDrawable="@drawable/holy_progress" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="60dp" android:layout_marginStart="12dp" android:layout_marginTop="18dp" android:layout_marginEnd="12dp" android:background="@drawable/holy_capsule" android:clipChildren="false">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:clipToPadding="false" android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="8dp">
         <ImageView android:id="@+id/holy_widget_repeat" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/holy_ripple" android:contentDescription="@string/holy_repeat" android:scaleType="center" android:src="@drawable/holy_repeat" />
         <ImageView android:id="@+id/holy_widget_previous" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/holy_ripple" android:contentDescription="@string/holy_previous" android:scaleType="center" android:src="@drawable/holy_previous" />
-        <ImageView android:id="@+id/holy_widget_toggle" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/holy_ripple" android:contentDescription="@string/holy_play" android:scaleType="center" android:src="@drawable/holy_play" />
+        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:clipChildren="false">
+          <ImageView android:id="@+id/holy_widget_toggle" android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="center" android:background="@drawable/holy_button" android:contentDescription="@string/holy_play" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/holy_play" android:tint="#FF0B090C" />
+          <ImageView android:id="@+id/holy_widget_halo" android:layout_width="115dp" android:layout_height="106dp" android:layout_gravity="center" android:importantForAccessibility="no" android:scaleType="fitXY" />
+          <FrameLayout android:id="@+id/holy_widget_light" android:layout_width="115dp" android:layout_height="106dp" android:layout_gravity="center" android:visibility="gone"><include layout="@layout/holy_widget_light" /></FrameLayout>
+        </FrameLayout>
         <ImageView android:id="@+id/holy_widget_next" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/holy_ripple" android:contentDescription="@string/holy_next" android:scaleType="center" android:src="@drawable/holy_next" />
-    </LinearLayout>
+        <ImageView android:id="@+id/holy_widget_like" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/holy_ripple" android:contentDescription="@string/holy_like" android:scaleType="center" android:src="@drawable/holy_heart" />
+      </LinearLayout>
+    </FrameLayout>
   </LinearLayout>
 </FrameLayout>

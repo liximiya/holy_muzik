@@ -1,6 +1,5 @@
 package io.github.liximiya.holyplayer
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -8,13 +7,10 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
+import android.os.Build
 import expo.modules.kotlin.AppContext
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.hypot
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -78,13 +74,16 @@ internal class AuraView(context: Context, appContext: AppContext) :
 
   fun shaderOf(picture: Int): Shader? = paints[picture].shader
 
+  /** It is painted only before it is drawn: several things may change at once, and a covered page is not seen. */
+  private var isStale = false
+
   private var isOnScreen = false
   private var isWatching = false
   private var level = 0f
   private var calmFor = 0f
 
   private val canMove: Boolean
-    get() = isActive && isOnScreen && ValueAnimator.areAnimatorsEnabled()
+    get() = isActive && isOnScreen && Beat.isWelcome(context)
 
   /** New colours are spreading: it changes much faster than when it only flows. */
   val isChanging: Boolean get() = blend < 1f
@@ -111,7 +110,7 @@ internal class AuraView(context: Context, appContext: AppContext) :
       }
     }
     watch(canMove && listens && !isStill)
-    paintNow()
+    renew()
     if (canMove && (!isStill || isChanging)) Beat.join(this)
   }
 
@@ -129,7 +128,7 @@ internal class AuraView(context: Context, appContext: AppContext) :
     if (blend < 1f) blend = minOf(1f, blend + seconds / SPREAD)
     val heard = if (isWatching) Pulse.now() else 0f
     level += (heard - level) * (1 - exp(-seconds / if (heard > level) 0.05f else 0.35f))
-    paintNow()
+    renew()
     return isChanging || !isStill && !(isResting && Flow.hasStopped)
   }
 
@@ -147,60 +146,42 @@ internal class AuraView(context: Context, appContext: AppContext) :
       pictures[i] = picture
       paints[i].shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
         setLocalMatrix(toView)
+        // Without this it would be drawn in squares wherever it is only a part of another shader.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) filterMode = BitmapShader.FILTER_MODE_LINEAR
       }
     }
     made += 1
-    paintNow()
+    renew()
+  }
+
+  private fun renew() {
+    isStale = true
+    repaint()
   }
 
   /** One moment of the flow. */
-  private fun paintNow() {
-    if (columns == 0 || shownMesh == null) return
-    val tall = rows / columns.toFloat()
-    val time = Flow.time
+  private fun paintMoment() {
     val isSpreading = blend < 1f
-    if (isSpreading) measure(tall)
+    if (isSpreading) measure(rows / columns.toFloat())
     val edge = blend * blend * (3 - 2 * blend) * (farthest + SOFTNESS)
-
-    // The melted cover turns, breathes and is pulled by two slow waves.
-    val turn = 0.55f * sin(time * 0.11f) + time * 0.035f
-    val zoom = 0.62f + 0.10f * sin(time * 0.17f)
-    val cosine = cos(turn) * zoom
-    val sine = sin(turn) * zoom
-    val driftX = 0.5f + 0.22f * sin(time * 0.13f)
-    val driftY = 0.5f + 0.22f * cos(time * 0.10f)
     val bright = light * (1f + 0.16f * level)
 
-    var at = 0
-    for (row in 0 until rows) {
-      val y = ((row + 0.5f) / rows - 0.5f) * tall
-      val waveX = 0.24f * sin(y * 2.6f + time * 0.42f) + 0.08f * sin(y * 6.1f - time * 0.61f)
-      val down = (row + 0.5f) / rows
-      val shade = bright * (1f - veil * down * down * (3 - 2 * down))
-      for (column in 0 until columns) {
-        val x = (column + 0.5f) / columns - 0.5f
-        val waveY = 0.24f * SINE.at(x * 2.9f - time * 0.36f) + 0.08f * SINE.at(x * 6.7f + time * 0.55f)
-        val px = x + waveX
-        val py = y + waveY
-        val u = px * cosine - py * sine + driftX
-        val v = px * sine + py * cosine + driftY
-        val new = to.at(u, v)
-        val color = if (isSpreading) {
-          val part = ((edge - distances[at]) / SOFTNESS).coerceIn(0f, 1f)
-          if (part >= 1f) new else mix(from.at(u, v), new, part * part * (3 - 2 * part))
-        } else {
-          new
-        }
-        val red = ((color shr 16 and 0xFF) * shade).toInt()
-        val green = ((color shr 8 and 0xFF) * shade).toInt()
-        val blue = ((color and 0xFF) * shade).toInt()
-        pixels[at++] = -0x1000000 or
-          (minOf(red, 255) shl 16) or (minOf(green, 255) shl 8) or minOf(blue, 255)
+    flow(columns, rows, Flow.time, veil) { at, u, v, shade ->
+      val new = to.at(u, v)
+      val color = if (isSpreading) {
+        val part = ((edge - distances[at]) / SOFTNESS).coerceIn(0f, 1f)
+        if (part >= 1f) new else mix(from.at(u, v), new, part * part * (3 - 2 * part))
+      } else {
+        new
       }
+      val red = ((color shr 16 and 0xFF) * shade * bright).toInt()
+      val green = ((color shr 8 and 0xFF) * shade * bright).toInt()
+      val blue = ((color and 0xFF) * shade * bright).toInt()
+      pixels[at] = -0x1000000 or
+        (minOf(red, 255) shl 16) or (minOf(green, 255) shl 8) or minOf(blue, 255)
     }
     front = 1 - front
     pictures[front]?.setPixels(pixels, 0, columns, 0, 0, columns, rows)
-    repaint()
   }
 
   private fun measure(tall: Float) {
@@ -218,7 +199,12 @@ internal class AuraView(context: Context, appContext: AppContext) :
   }
 
   public override fun paint(canvas: Canvas) {
-    if (shownMesh != null) canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paints[front])
+    if (!isReady) return
+    if (isStale) {
+      isStale = false
+      paintMoment()
+    }
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paints[front])
   }
 
   override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -263,92 +249,5 @@ private object Flow {
   fun advance(seconds: Float, wanted: Float) {
     pace += (wanted - pace) * minOf(1f, seconds * 1.5f)
     time += seconds * pace
-  }
-}
-
-private object SINE {
-  private const val SIZE = 1024
-  private const val TURN = 6.2831855f
-  private val table = FloatArray(SIZE) { sin(it * TURN / SIZE) }
-
-  fun at(angle: Float): Float = table[floor(angle * (SIZE / TURN)).toInt() and (SIZE - 1)]
-}
-
-/** The colours of a cover as one smooth field without borders: beyond its edge it is mirrored. */
-private class Ink(private val field: IntArray = IntArray(SIDE * SIDE)) {
-  fun at(u: Float, v: Float): Int {
-    val x = fold(u) * (SIDE - 1.001f)
-    val y = fold(v) * (SIDE - 1.001f)
-    val left = x.toInt()
-    val top = y.toInt()
-    val fx = ((x - left) * 256).toInt()
-    val fy = ((y - top) * 256).toInt()
-    val start = top * SIDE + left
-    val upper = blend(field[start], field[start + 1], fx)
-    val lower = blend(field[start + SIDE], field[start + SIDE + 1], fx)
-    return blend(upper, lower, fy)
-  }
-
-  fun mixed(other: Ink, part: Float): Ink {
-    val step = (part * 256).toInt()
-    return Ink(IntArray(field.size) { blend(field[it], other.field[it], step) })
-  }
-
-  companion object {
-    private const val SIDE = 64
-
-    private fun fold(value: Float): Float {
-      val turn = value - floor(value * 0.5f) * 2f
-      return if (turn > 1f) 2f - turn else turn
-    }
-
-    /** Two channels at once: that is enough precision for what is stretched and shaded anyway. */
-    private fun blend(a: Int, b: Int, part: Int): Int {
-      val rest = 256 - part
-      val outer = ((a and 0xFF00FF) * rest + (b and 0xFF00FF) * part) ushr 8 and 0xFF00FF
-      val inner = ((a and 0x00FF00) * rest + (b and 0x00FF00) * part) ushr 8 and 0x00FF00
-      return outer or inner
-    }
-
-    fun of(mesh: String): Ink? {
-      val side = sqrt(mesh.length / 6f).toInt()
-      if (side < 2 || side * side * 6 != mesh.length) return null
-      val colors = IntArray(side * side) { mesh.substring(it * 6, it * 6 + 6).toIntOrNull(16) ?: return null }
-      val field = IntArray(SIDE * SIDE)
-      for (row in 0 until SIDE) {
-        val y = row * (side - 1f) / (SIDE - 1)
-        for (column in 0 until SIDE) {
-          val x = column * (side - 1f) / (SIDE - 1)
-          var red = 0f
-          var green = 0f
-          var blue = 0f
-          val top = floor(y).toInt()
-          val left = floor(x).toInt()
-          // A smooth curve through the neighbours: straight lines would show as creases.
-          for (j in -1..2) {
-            val wy = curve(y - (top + j))
-            for (i in -1..2) {
-              val weight = wy * curve(x - (left + i))
-              val color = colors[(top + j).coerceIn(0, side - 1) * side + (left + i).coerceIn(0, side - 1)]
-              red += (color shr 16 and 0xFF) * weight
-              green += (color shr 8 and 0xFF) * weight
-              blue += (color and 0xFF) * weight
-            }
-          }
-          field[row * SIDE + column] = (red.toInt().coerceIn(0, 255) shl 16) or
-            (green.toInt().coerceIn(0, 255) shl 8) or blue.toInt().coerceIn(0, 255)
-        }
-      }
-      return Ink(field)
-    }
-
-    private fun curve(distance: Float): Float {
-      val x = abs(distance)
-      return when {
-        x < 1f -> (4 - 6 * x * x + 3 * x * x * x) / 6
-        x < 2f -> (2 - x) * (2 - x) * (2 - x) / 6
-        else -> 0f
-      }
-    }
   }
 }

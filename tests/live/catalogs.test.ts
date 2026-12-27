@@ -5,7 +5,7 @@ import { SourceResolver } from '@/providers/SourceResolver';
 import type { Track } from '@/providers/types';
 import { openLink } from '@/services/import/links';
 import { parseLrc } from '@/services/lyrics/lrc';
-import { fetchLyrics } from '@/services/lyrics/lrclib';
+import { fetchFromLrclib } from '@/services/lyrics/lrclib';
 
 function expectGoodTracks(tracks: Track[], atLeast: number) {
   expect(tracks.length).toBeGreaterThanOrEqual(atLeast);
@@ -96,11 +96,15 @@ describe.concurrent('lyrics', () => {
     ['artist in another alphabet', { title: 'Дельфины', artist: 'LUNA', durationMs: 245_000 }],
     ['Russian', { title: 'Группа крови', artist: 'Кино', durationMs: 285_000 }],
   ])('%s', async (_name, track) => {
-    const lyrics = await fetchLyrics(track);
+    const lyrics = await fetchFromLrclib(track);
     expect(parseLrc(lyrics?.synced ?? '').length).toBeGreaterThan(15);
   });
   it('of a mash-up', async () => {
-    const lyrics = await fetchLyrics({ title: 'не виновен x snd', artist: 'хардкор', durationMs: 154_000 });
+    const lyrics = await fetchFromLrclib({
+      title: 'не виновен x snd',
+      artist: 'хардкор',
+      durationMs: 154_000,
+    });
     expect(lyrics?.synced).toBeNull();
     expect(lyrics?.plain?.split('\n').length).toBeGreaterThan(15);
   });
@@ -111,7 +115,7 @@ describe.concurrent('lyrics', () => {
   });
   it('unknown song', async () => {
     expect(
-      await fetchLyrics({ title: 'zzqxv no such song 9917', artist: 'nobody 5521', durationMs: 1000 }),
+      await fetchFromLrclib({ title: 'zzqxv no such song 9917', artist: 'nobody 5521', durationMs: 1000 }),
     ).toBeNull();
   });
 });

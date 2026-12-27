@@ -1,7 +1,6 @@
-import { Image } from 'expo-image';
-import { FIRST, MeltView, PartView } from 'holy-player';
+import { FIRST, PartView } from 'holy-player';
 import { useState, type ReactNode } from 'react';
-import { PixelRatio, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -15,11 +14,11 @@ import { Text } from '@/components/ui/Text';
 import { Touchable } from '@/components/ui/Touchable';
 import { useTint } from '@/hooks/useTint';
 import { errorKey, useT } from '@/i18n';
-import { artworkAt } from '@/lib/artwork';
-import { withOpacity } from '@/lib/color';
 import { device } from '@/lib/device';
 import { showToast } from '@/lib/toast';
 import { color } from '@/theme';
+
+import { MeltedPicture } from './MeltedPicture';
 
 export interface StageItem {
   key: string;
@@ -36,28 +35,51 @@ export interface StageItem {
 export const CORNER = 34;
 /** The picture is wider than the card and lags behind it. */
 const AIR = 28;
-const DENSITY = Math.min(PixelRatio.get(), 2);
+const INSET = 20;
+const GAP = 12;
+const DISC = 58;
+
+const TITLE = 26;
+const SMALLEST_TITLE = 17;
+/** Of a wide letter of the title, in its font sizes. */
+const LETTER = 0.62;
+
+/** It gets smaller if its longest word would be broken in two. */
+function titleSize(title: string, room: number): number {
+  const longest = Math.max(...title.split(/\s+/).map(({ length }) => length));
+  return Math.max(SMALLEST_TITLE, Math.min(TITLE, room / (longest * LETTER)));
+}
 
 interface Props {
   item: StageItem;
-  /** How far it is from the middle of the stage, in cards. */
+  /** Its place in the row, and the card the row has been pulled to. */
   index: number;
   at: SharedValue<number>;
+  /** So many cards after that one are seen whole too. */
+  beside: number;
   width: number;
   height: number;
+  /** The arrows of a remote have come to it. */
+  onReach?: () => void;
   /** Shown instead of the picture. */
   children?: ReactNode;
 }
 
-/** A large card. The one in the middle stands straight, its neighbours turn away a little. */
-export function StageCard({ item, index, at, width, height, children }: Props) {
+/** How far the card is from those that are seen whole: less than nothing before them, more after them. */
+function farFrom(index: number, at: number, beside: number): number {
+  'worklet';
+  const way = index - at;
+  return way < 0 ? way : Math.max(0, way - beside);
+}
+
+/** A large card. Those seen whole stand straight, their neighbours turn away a little. */
+export function StageCard({ item, index, at, beside, width, height, onReach, children }: Props) {
   const t = useT();
   const tint = useTint(item.artworkUrl);
   const [isStarting, setStarting] = useState(false);
-  const surface = tint?.surface ?? color.ink;
 
   const turn = useAnimatedStyle(() => {
-    const way = Math.max(-1.6, Math.min(1.6, index - at.get()));
+    const way = Math.max(-1.6, Math.min(1.6, farFrom(index, at.get(), beside)));
     const far = Math.min(1, Math.abs(way));
     return {
       opacity: 1 - 0.28 * far,
@@ -70,7 +92,11 @@ export function StageCard({ item, index, at, width, height, children }: Props) {
     };
   });
   const lag = useAnimatedStyle(() => ({
-    transform: [{ translateX: interpolate(index - at.get(), [-1, 1], [AIR, -AIR], Extrapolation.CLAMP) }],
+    transform: [
+      {
+        translateX: interpolate(farFrom(index, at.get(), beside), [-1, 1], [AIR, -AIR], Extrapolation.CLAMP),
+      },
+    ],
   }));
 
   const play = () => {
@@ -81,19 +107,7 @@ export function StageCard({ item, index, at, width, height, children }: Props) {
       .finally(() => setStarting(false));
   };
 
-  const picture = (blurRadius: number, size: number) => (
-    <Animated.View style={[styles.picture, { height }, lag]}>
-      <Image
-        source={artworkAt(item.artworkUrl, size * DENSITY)}
-        blurRadius={blurRadius}
-        contentFit="cover"
-        transition={260}
-        accessible={false}
-        style={StyleSheet.absoluteFill}
-      />
-    </Animated.View>
-  );
-
+  const large = titleSize(item.title, width - INSET * 2 - GAP - DISC);
   return (
     <Animated.View style={[{ width, height }, turn]}>
       <View style={[StyleSheet.absoluteFill, styles.shadow]} />
@@ -104,35 +118,26 @@ export function StageCard({ item, index, at, width, height, children }: Props) {
           accessibilityLabel={[item.kind, item.title, item.subtitle].filter(Boolean).join(', ')}
           // From the sofa one chooses the whole card, and it is there to be played.
           onPress={device.isTv ? play : item.onOpen}
+          onFocus={onReach}
           style={[styles.card, { width, height }]}
         >
           {children ?? (
-            <>
-              {picture(0, height)}
-              {/* Towards the words the picture itself melts and becomes the glass they are written on. */}
-              <MeltView
-                fromTop={height * 0.24}
-                fromBottom={0}
-                style={[styles.melted, { height: height * 0.56 }]}
-              >
-                {picture(25, 200)}
-                <View
-                  style={[
-                    StyleSheet.absoluteFill,
-                    {
-                      backgroundImage: `linear-gradient(180deg, ${withOpacity(surface, 0)} 0%, ${withOpacity(surface, 0.55)} 48%, ${withOpacity(surface, 0.8)} 100%)`,
-                    },
-                  ]}
-                />
-              </MeltView>
-            </>
+            <MeltedPicture
+              url={item.artworkUrl}
+              height={height}
+              surface={tint?.surface ?? color.ink}
+              style={[styles.picture, lag]}
+            />
           )}
           <View style={styles.words}>
             <View style={styles.names}>
               <Text variant="caption" tone="secondary" numberOfLines={1}>
                 {item.kind}
               </Text>
-              <Text numberOfLines={2} style={styles.title}>
+              <Text
+                numberOfLines={2}
+                style={[styles.title, { fontSize: large, lineHeight: Math.round(large * 1.2) }]}
+              >
                 {item.title}
               </Text>
               {item.subtitle ? (
@@ -142,6 +147,7 @@ export function StageCard({ item, index, at, width, height, children }: Props) {
               ) : null}
             </View>
             <PlayDisc
+              size={DISC}
               label={`${t('collection.play')}: ${item.title}`}
               isPlaying={item.isPlaying}
               isBusy={isStarting}
@@ -160,8 +166,7 @@ export function StageCard({ item, index, at, width, height, children }: Props) {
 const styles = StyleSheet.create({
   card: { borderRadius: CORNER, overflow: 'hidden', backgroundColor: color.raised },
   shadow: { borderRadius: CORNER, boxShadow: '0 20 40 -8 rgba(0,0,0,0.42)' },
-  picture: { position: 'absolute', left: -AIR, right: -AIR, bottom: 0 },
-  melted: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  picture: { left: -AIR, right: -AIR },
   words: {
     position: 'absolute',
     left: 0,
@@ -169,9 +174,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 12,
-    padding: 20,
+    gap: GAP,
+    padding: INSET,
   },
   names: { flex: 1, gap: 3 },
-  title: { fontSize: 26, lineHeight: 31, fontWeight: '700', letterSpacing: -0.7 },
+  title: { fontWeight: '700', letterSpacing: -0.7 },
 });

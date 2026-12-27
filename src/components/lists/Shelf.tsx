@@ -15,12 +15,13 @@ import { selectTrack, usePlayer } from '@/store/player';
 import { openSheet } from '@/store/sheet';
 import { GUTTER, radius } from '@/theme';
 
-import { List } from './List';
+import { Row } from './Row';
 
 const GAP = 14;
-/** Names under a cover, and air above it. */
+/** Under a cover. */
 const NAMES = 54;
-const AIR = 6;
+/** The ring of a remote goes around the names too, and not right along their letters. */
+const RIM = 6;
 
 interface CardProps {
   title: string;
@@ -39,7 +40,7 @@ export function Card({ title, subtitle, cover, size, isCentred = false, onPress,
       accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={{ width: size }}
+      style={[styles.card, { width: size + RIM * 2 }]}
     >
       {cover}
       <Text variant="label" numberOfLines={1} align={align} style={styles.title}>
@@ -54,8 +55,6 @@ export function Card({ title, subtitle, cover, size, isCentred = false, onPress,
   );
 }
 
-const Gap = () => <View style={{ width: GAP }} />;
-
 /** Playlists, albums or artists in one scrolling line. */
 export function CollectionShelf({
   items,
@@ -66,31 +65,32 @@ export function CollectionShelf({
 }) {
   const router = useRouter();
   return (
-    <View style={{ height: size + NAMES + AIR }}>
-      <List
-        horizontal
-        data={items}
-        keyExtractor={(item) => `${item.source}:${item.kind}:${item.sourceId}`}
-        contentContainerStyle={styles.content}
-        ItemSeparatorComponent={Gap}
-        renderItem={({ item }) => (
-          <Card
-            title={item.title}
-            subtitle={item.subtitle}
-            cover={
-              <Cover
-                url={item.artworkUrl}
-                size={size}
-                radius={item.kind === 'artist' ? size / 2 : radius.tile}
-              />
-            }
-            size={size}
-            isCentred={item.kind === 'artist'}
-            onPress={() => openCollection(item, router)}
-          />
-        )}
-      />
-    </View>
+    <Row
+      items={items}
+      keyOf={(item) => `${item.source}:${item.kind}:${item.sourceId}`}
+      width={size}
+      height={size + NAMES}
+      gap={GAP}
+      side={GUTTER}
+    >
+      {(item) => (
+        <Card
+          title={item.title}
+          subtitle={item.subtitle}
+          cover={
+            <Cover
+              url={item.artworkUrl ?? null}
+              size={size}
+              radius={radius.tile}
+              isFace={item.kind === 'artist'}
+            />
+          }
+          size={size}
+          isCentred={item.kind === 'artist'}
+          onPress={() => openCollection(item, router)}
+        />
+      )}
+    </Row>
   );
 }
 
@@ -103,18 +103,18 @@ interface TrackShelfProps {
 /** Songs in one scrolling line; a tap plays the line from that song. */
 export function TrackShelf({ tracks, title, size = 132 }: TrackShelfProps) {
   return (
-    <View style={{ height: size + NAMES + AIR }}>
-      <List
-        horizontal
-        data={tracks}
-        keyExtractor={(track) => track.id}
-        contentContainerStyle={styles.content}
-        ItemSeparatorComponent={Gap}
-        renderItem={({ item, index }) => (
-          <TrackCard track={item} size={size} onPlay={() => void playTracks(tracks, index, { title })} />
-        )}
-      />
-    </View>
+    <Row
+      items={tracks}
+      keyOf={(track) => track.id}
+      width={size}
+      height={size + NAMES}
+      gap={GAP}
+      side={GUTTER}
+    >
+      {(track, index) => (
+        <TrackCard track={track} size={size} onPlay={() => void playTracks(tracks, index, { title })} />
+      )}
+    </Row>
   );
 }
 
@@ -139,6 +139,6 @@ function TrackCard({ track, size, onPlay }: { track: Track; size: number; onPlay
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: GUTTER, paddingTop: AIR },
+  card: { margin: -RIM, padding: RIM, borderRadius: radius.tile + RIM },
   title: { marginTop: 10 },
 });

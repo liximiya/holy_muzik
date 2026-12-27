@@ -1,12 +1,28 @@
 import type { SongWords } from '@/providers/types';
 
-export interface RawLyrics {
+export type Library = 'youtube' | 'lrclib' | 'netease';
+
+export interface TimedText {
   /** LRC text with timestamps. */
+  synced: string;
+  /** They are those of the original, stretched for a slower or faster edit. Not known for a text saved earlier. */
+  isStretched?: boolean;
+}
+
+export interface RawLyrics extends Omit<TimedText, 'synced'> {
   synced: string | null;
   plain: string | null;
   instrumental: boolean;
-  /** The timestamps can be trusted. Without it there may be better ones elsewhere. */
-  isSure?: boolean;
+  /** Texts with other timestamps: whoever has added them did not agree with the first one. */
+  others?: TimedText[];
+  /** Whose words they are. Not known for those that were saved earlier. */
+  library?: Library;
+  /** How long the recording is that they were looked for. */
+  soundMs?: number | null;
+  /** The app has listened to the song and knows that they are in their place. */
+  isHeard?: boolean;
+  /** The user has moved the words by hand: they come later by so much. */
+  shiftMs?: number;
 }
 
 export interface LyricLine {
@@ -66,17 +82,28 @@ export function parseLrc(source: string): LyricLine[] {
   return result;
 }
 
+/** The lines at their moments, moved as the user has asked for. */
+export function linesOf({ synced, shiftMs = 0 }: Pick<RawLyrics, 'synced' | 'shiftMs'>): LyricLine[] {
+  const lines = synced ? parseLrc(synced) : [];
+  if (shiftMs === 0) return lines;
+  return lines.map(({ timeMs, text }) => ({ timeMs: Math.max(0, timeMs + shiftMs), text }));
+}
+
 function timeTag(ms: number): string {
   const pad = (value: number, length: number) => String(value).padStart(length, '0');
   return `[${pad(Math.floor(ms / 60_000), 2)}:${pad(Math.floor(ms / 1000) % 60, 2)}.${pad(ms % 1000, 3)}]`;
 }
 
-/** Moves every timestamp away from the start: for the same song played slower or faster. */
-export function stretchLrc(source: string, ratio: number): string {
-  if (ratio === 1) return source;
+/** Moves every timestamp: `ratio` is for a song played slower or faster, `shiftMs` for one that begins later. */
+export function moveLrc(source: string, ratio: number, shiftMs = 0): string {
+  if (ratio === 1 && shiftMs === 0) return source;
   return source.replace(TIME_TAG, (_, minutes: string, seconds: string, fraction?: string) =>
-    timeTag(Math.round(toMs(minutes, seconds, fraction) * ratio)),
+    timeTag(Math.max(0, Math.round(toMs(minutes, seconds, fraction) * ratio + shiftMs))),
   );
+}
+
+export function writeLrc(lines: readonly LyricLine[]): string {
+  return lines.map(({ timeMs, text }) => timeTag(timeMs) + text).join('\n');
 }
 
 /** Lines of a service that has a format of its own; `null` if there are none. */

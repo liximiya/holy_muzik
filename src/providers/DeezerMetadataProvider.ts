@@ -16,6 +16,7 @@ import {
   type LinkTarget,
   type Release,
   type RequestOptions,
+  type SimilarArtist,
   type Track,
 } from './types';
 
@@ -94,24 +95,43 @@ export class DeezerMetadataProvider implements IMusicProvider {
       this.call(`/artist/${sourceId}/albums?limit=100`, signal),
       this.call(`/artist/${sourceId}/related?limit=20`, signal),
     ]);
-    const releases = list(at(albums, 'data')).flatMap((item): Release[] =>
-      parseCollections('album', [item]).map((album) => ({
-        ...album,
-        type: str(at(item, 'record_type')) === 'single' ? 'single' : 'album',
-        date: str(at(item, 'release_date')) ?? '',
-      })),
-    );
     return {
       source: this.id,
       sourceId,
       name: str(at(artist, 'name')) ?? 'Deezer',
       artworkUrl: str(at(artist, 'picture_xl')) ?? str(at(artist, 'picture_big')),
       tracks: parseTracks(at(top, 'data')),
-      releases: releases.sort((a, b) => b.date.localeCompare(a.date)),
+      releases: parseReleases(at(albums, 'data')),
       appearsOn: [],
       playlists: [],
       similar: parseCollections('artist', at(related, 'data')),
     };
+  }
+
+  /** Whom the world listens to today. */
+  async getPopularArtists(signal?: AbortSignal): Promise<CollectionSummary[]> {
+    const json = await this.call('/chart/0/artists?limit=60', signal);
+    return parseCollections('artist', at(json, 'data'));
+  }
+
+  async getSimilarArtists(artistId: string, signal?: AbortSignal): Promise<SimilarArtist[]> {
+    const json = await this.call(`/artist/${artistId}/related?limit=30`, signal);
+    return parseCollections('artist', at(json, 'data')).map(({ sourceId, title, artworkUrl }) => ({
+      source: this.id,
+      sourceId,
+      name: title,
+      genres: [],
+      artworkUrl,
+    }));
+  }
+
+  async getHits(artistId: string, limit: number, signal?: AbortSignal): Promise<Track[]> {
+    return parseTracks(at(await this.call(`/artist/${artistId}/top?limit=${limit}`, signal), 'data'));
+  }
+
+  async getLatest(artistId: string, limit: number, signal?: AbortSignal): Promise<Release[]> {
+    const json = await this.call(`/artist/${artistId}/albums?limit=100`, signal);
+    return parseReleases(at(json, 'data')).slice(0, limit);
   }
 
   async getFavourites(profile: string, { onFound, signal }: FavouritesOptions = {}): Promise<Track[]> {
@@ -243,4 +263,17 @@ function parseCollections(kind: CollectionKind, json: unknown): CollectionSummar
       },
     ];
   });
+}
+
+/** The newest first. */
+function parseReleases(json: unknown): Release[] {
+  return list(json)
+    .flatMap((item): Release[] =>
+      parseCollections('album', [item]).map((album) => ({
+        ...album,
+        type: str(at(item, 'record_type')) === 'single' ? 'single' : 'album',
+        date: str(at(item, 'release_date')) ?? '',
+      })),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
 }

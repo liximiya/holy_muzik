@@ -7,13 +7,12 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import okhttp3.Request
@@ -24,7 +23,13 @@ import okhttp3.Request
  * belongs to the user in the window of Android itself.
  */
 internal object Updates {
+  /** So many times in a row without a single new byte. */
+  private const val TRIES = 3
+
   @Volatile private var isCancelled = false
+
+  /** Waits for the last word of Android, a `PackageInstaller.STATUS_…`. */
+  @Volatile private var onEnd: ((Int) -> Unit)? = null
 
   /** 0…1 while a file is on its way. */
   fun interface Progress {
@@ -33,13 +38,6 @@ internal object Updates {
 
   fun mayInstall(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
-
-  /** The switch "Install unknown apps" for this app. */
-  fun askPermission(context: Context) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    val page = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-    context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-  }
 
   fun cancel() {
     isCancelled = true
@@ -53,33 +51,8 @@ internal object Updates {
     if (sha256 != null && file.exists() && hash(file) == sha256) return file.path
     folder.listFiles()?.forEach(File::delete)
     val part = File(folder, "holy.part")
-    val digest = MessageDigest.getInstance("SHA-256")
-    NativeHttp.client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-      if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-      val body = response.body ?: throw IOException("Empty response")
-      val total = body.contentLength()
-      var done = 0L
-      var shown = -1L
-      part.outputStream().use { output ->
-        val buffer = ByteArray(64 * 1024)
-        val input = body.byteStream()
-        while (true) {
-          if (isCancelled) throw IOException("Cancelled")
-          val count = input.read(buffer)
-          if (count < 0) break
-          output.write(buffer, 0, count)
-          digest.update(buffer, 0, count)
-          done += count
-          val percent = if (total > 0) done * 100 / total else 0
-          if (percent != shown) {
-            shown = percent
-            progress.report(percent / 100.0)
-          }
-        }
-      }
-      if (total > 0 && done != total) throw IOException("The file is not whole")
-    }
-    if (sha256 != null && digest.digest().hex() != sha256) {
+    load(url, part, progress)
+    if (sha256 != null && hash(part) != sha256) {
       part.delete()
       throw IOException("The file is not the one that was published")
     }
@@ -91,6 +64,50 @@ internal object Updates {
     return file.path
   }
 
+  /** After a break in the connection it goes on from the same place. */
+  private fun load(url: String, part: File, progress: Progress) {
+    var tries = 0
+    while (true) {
+      val before = part.length()
+      try {
+        return loadRest(url, part, progress)
+      } catch (error: IOException) {
+        tries = if (part.length() > before) 1 else tries + 1
+        if (isCancelled || part.length() == 0L || tries > TRIES) throw error
+        Thread.sleep(tries * 2000L)
+      }
+    }
+  }
+
+  private fun loadRest(url: String, part: File, progress: Progress) {
+    val request = Request.Builder().url(url).header("Range", "bytes=${part.length()}-").build()
+    NativeHttp.client.newCall(request).execute().use { response ->
+      if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+      val body = response.body ?: throw IOException("Empty response")
+      // Not every server knows how to go on: then all of it comes again.
+      val isRest = response.code == 206
+      var done = if (isRest) part.length() else 0L
+      val total = body.contentLength().let { if (it > 0) done + it else 0 }
+      var shown = -1L
+      FileOutputStream(part, isRest).use { output ->
+        val buffer = ByteArray(64 * 1024)
+        val input = body.byteStream()
+        while (true) {
+          if (isCancelled) throw IOException("Cancelled")
+          val count = input.read(buffer)
+          if (count < 0) break
+          output.write(buffer, 0, count)
+          done += count
+          val percent = if (total > 0) done * 100 / total else 0
+          if (percent != shown) {
+            shown = percent
+            progress.report(percent / 100.0)
+          }
+        }
+      }
+    }
+  }
+
   /** Android checks the signature too, but only after the user has agreed. */
   private fun isOurs(context: Context, file: File): Boolean {
     val packages = context.packageManager
@@ -100,10 +117,14 @@ internal object Updates {
     return ours.isNotEmpty() && ours == signers(candidate)
   }
 
+  /** Android 9 and 10 read the signature of a file only if they are asked in the old way as well. */
   @Suppress("DEPRECATION")
   private val SIGNATURES =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
-    else PackageManager.GET_SIGNATURES
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+    } else {
+      PackageManager.GET_SIGNATURES
+    }
 
   @Suppress("DEPRECATION")
   private fun signers(info: PackageInfo): Set<String> {
@@ -115,8 +136,9 @@ internal object Updates {
     return signatures.orEmpty().map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).hex() }.toSet()
   }
 
-  /** Hands the file over to Android, which asks the user once more. Blocks. */
-  fun install(context: Context, path: String) {
+  /** Hands the file over to Android, which asks the user once more and tells how it has ended. Blocks. */
+  fun install(context: Context, path: String, onEnd: (Int) -> Unit) {
+    this.onEnd = onEnd
     val file = File(path)
     val installer = context.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -140,6 +162,11 @@ internal object Updates {
       )
       session.commit(answer.intentSender)
     }
+  }
+
+  fun end(status: Int) {
+    onEnd?.invoke(status)
+    onEnd = null
   }
 
   private fun hash(file: File): String {
@@ -166,15 +193,25 @@ class UpdateAnswer : BroadcastReceiver() {
       return
     }
     val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-    if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) return
+    if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+      Updates.end(status)
+      return
+    }
     @Suppress("DEPRECATION")
     val window = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
     harmless("asking to install") { context.startActivity(window.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
   }
 
-  /** An app is closed while it is being replaced and may not open itself again: this brings the user back. */
+  /** An app is closed while it is being replaced: this brings back whoever has asked it for the new version. */
   private fun tell(context: Context) {
-    File(context.cacheDir, "update").deleteRecursively()
+    val update = File(context.cacheDir, "update")
+    if (!update.exists()) return
+    update.deleteRecursively()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      context.packageManager.getLaunchIntentForPackage(context.packageName)?.let(context::startActivity)
+      return
+    }
+    // Later versions of Android do not let an app open itself.
     val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: return
     val manager = NotificationManagerCompat.from(context)
     manager.createNotificationChannel(
@@ -193,8 +230,11 @@ class UpdateAnswer : BroadcastReceiver() {
     if (manager.areNotificationsEnabled()) manager.notify(NOTE, note)
   }
 
-  private companion object {
-    const val CHANNEL = "updates"
-    const val NOTE = 7101
+  companion object {
+    private const val CHANNEL = "updates"
+    private const val NOTE = 7101
+
+    /** The app is open: nobody has to be called back to it. */
+    fun takeBack(context: Context) = NotificationManagerCompat.from(context).cancel(NOTE)
   }
 }

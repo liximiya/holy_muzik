@@ -44,7 +44,6 @@ internal class Engine private constructor(private val context: Context) : Player
   interface Listener {
     fun onState(state: Map<String, Any?>)
     fun onTrackFailed(trackId: String, code: String, message: String)
-    fun onLike()
     fun onRepeat(mode: String)
     fun onVolume(volume: Double)
   }
@@ -73,18 +72,20 @@ internal class Engine private constructor(private val context: Context) : Player
   private var skippedInRow = 0
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
-  private val widgets = Widgets(context) { player }
+  private val widgets = Widgets(context) { this }
 
   private var sleepAt = 0L
   private val sleepTick = Runnable { onSleepTick() }
 
+  val sources = MediaSources(context, cache, offline) { trackId, stream ->
+    main.post {
+      gains[trackId] = stream.gain
+      applyVolume()
+    }
+  }
+
   val player: ExoPlayer = ExoPlayer.Builder(context, audioOnly())
-    .setMediaSourceFactory(MediaSources(context, cache, offline) { trackId, stream ->
-      main.post {
-        gains[trackId] = stream.gain
-        applyVolume()
-      }
-    })
+    .setMediaSourceFactory(sources)
     .setLoadControl(
       // Load three minutes, then let the radio sleep until one minute is left.
       DefaultLoadControl.Builder()
@@ -115,6 +116,7 @@ internal class Engine private constructor(private val context: Context) : Player
     skippedInRow = 0
     player.setMediaItems(items, index, positionMs)
     if (play) play() else player.pause()
+    if (items.isEmpty()) widgets.clear()
   }
 
   /** New order around the current track, which keeps playing. */
@@ -133,7 +135,7 @@ internal class Engine private constructor(private val context: Context) : Player
     if (player.mediaItemCount == 0) return
     PlaybackService.start(context)
     if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
-    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+    wakeUp()
     fade = 1f
     applyVolume()
     player.play()
@@ -150,12 +152,18 @@ internal class Engine private constructor(private val context: Context) : Player
     if (!player.hasNextMediaItem()) return
     skippedInRow = 0
     player.seekToNextMediaItem()
-    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+    wakeUp()
   }
 
   fun previous() {
     skippedInRow = 0
     player.seekToPrevious()
+    wakeUp()
+  }
+
+  /** After an error the player sleeps. If there is still no connection, it will say so again. */
+  private fun wakeUp() {
+    stopWaitingForNetwork()
     if (player.playbackState == Player.STATE_IDLE) player.prepare()
   }
 
@@ -170,16 +178,26 @@ internal class Engine private constructor(private val context: Context) : Player
     thread(name = "holy-cover") { harmless("saving a cover") { offline.addCover(trackId, url) } }
   }
 
-  fun setLiked(liked: Boolean) {
-    if (isLiked == liked) return
-    isLiked = liked
-    refreshButtons()
+  /** The user has given a song another name or cover. The sound is not interrupted. */
+  fun describe(item: MediaItem) {
+    for (index in 0 until player.mediaItemCount) {
+      if (player.getMediaItemAt(index).mediaId == item.mediaId) player.replaceMediaItem(index, item)
+    }
   }
 
-  /** Pressed in the notification. The list of likes lives in JavaScript. */
+  fun setLiked(trackId: String, liked: Boolean) {
+    val current = player.currentMediaItem?.mediaId ?: return Widgets.setLiked(context, trackId, liked)
+    if (current != trackId || isLiked == liked) return
+    isLiked = liked
+    refreshButtons()
+    widgets.refresh()
+  }
+
+  /** Pressed in the notification or in a widget. */
   fun toggleLike() {
-    setLiked(!isLiked)
-    listener?.onLike()
+    val trackId = player.currentMediaItem?.mediaId ?: return
+    setLiked(trackId, !isLiked)
+    Likes.send(context, trackId, isLiked)
   }
 
   /** Pressed in the notification or in a widget: off, the whole queue, this song, off. */
@@ -313,6 +331,8 @@ internal class Engine private constructor(private val context: Context) : Player
   }
 
   private fun onPlaybackStarted() {
+    // The song may have been downloaded, and then there is nothing to wait for.
+    stopWaitingForNetwork()
     skippedInRow = 0
     failures.remove(player.currentMediaItem?.mediaId)
   }

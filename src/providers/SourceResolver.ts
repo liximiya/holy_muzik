@@ -30,6 +30,12 @@ export interface SourceResolverOptions {
   isEnabled?: (source: SourceId) => boolean;
 }
 
+interface SearchOptions {
+  signal?: AbortSignal;
+  /** How much nearer a song is to the user than others with the same name. 1 = no nearer. */
+  closeness?: (track: Track) => number;
+}
+
 interface Session {
   attempts: AsyncGenerator<ResolvedAudio, void, void>;
   current: ResolvedAudio | null;
@@ -98,7 +104,7 @@ export class SourceResolver {
     query: string,
     sources: readonly SourceId[],
     onUpdate: (tracks: MergedTrack[], isByLyrics: boolean) => void,
-    signal?: AbortSignal,
+    { signal, closeness = () => 1 }: SearchOptions = {},
   ): Promise<{ tracks: MergedTrack[]; isByLyrics: boolean }> {
     const asked = this.options.providers.filter(
       (provider) => sources.includes(provider.id) && this.isEnabled(provider.id),
@@ -110,8 +116,9 @@ export class SourceResolver {
     let isLine = false;
     let isOpen = false;
 
+    const rate = (track: MergedTrack) => fame(track) * closeness(track);
     const show = () => {
-      const found = isLine ? findByLine(query, answers) : blendTracks(answers, { rate: fame });
+      const found = isLine ? findByLine(query, answers) : blendTracks(answers, { rate });
       if (signal?.aborted || found.length === 0) return;
       const places = new Map(rows.slice(0, ON_SCREEN).map(({ id }, place) => [id, place]));
       const placeOf = ({ id }: MergedTrack) => places.get(id) ?? ON_SCREEN;
@@ -234,11 +241,12 @@ export class SourceResolver {
     const remembered = await this.options.memory?.get(track.id);
     if (remembered) yield* this.play(remembered, quality, tried, errors);
 
+    const passedOver: Track[] = [];
     for (const provider of this.options.providers) {
       if (!provider.getStreams || !this.isEnabled(provider.id)) continue;
       let matches: { track: Track; score: number }[] = [];
       try {
-        matches = await findMatches(provider, track);
+        matches = await findMatches(provider, track, undefined, passedOver);
       } catch (error) {
         errors.push(error);
       }
@@ -248,6 +256,12 @@ export class SourceResolver {
           yield audio;
         }
       }
+    }
+
+    // A recording from a concert may be found nowhere. The same song of another length is better than
+    // silence, but it is not remembered: next time the right one may be there.
+    for (const { track: other } of bestMatches({ ...track, durationMs: 0 }, passedOver)) {
+      yield* this.play(other, quality, tried, errors);
     }
 
     // No connection is a different problem from "this song does not exist".
@@ -275,22 +289,30 @@ export class SourceResolver {
   }
 }
 
-/** Looks a recording up on another service by artist, title and duration. */
+/** Words in brackets longer than this say more about the song than its own name does. */
+const LONG_REMARK = 24;
+
+/** Looks a recording up on another service by artist, title and duration. The rest goes to `passedOver`. */
 export async function findMatches(
   provider: IMusicProvider,
   track: Track,
   signal?: AbortSignal,
+  passedOver: Track[] = [],
 ): Promise<{ track: Track; score: number }[]> {
   const title = track.title
     .replace(/[([](feat|ft|prod|official|with)\b[^)\]]*[)\]]/gi, '')
     .replace(/\s+(feat\.?|ft\.?)\s.*$/i, '')
     .trim();
   const mainArtist = track.artist.split(/,|&|\bfeat\.?|\bft\.?/i)[0]?.trim() ?? track.artist;
-  const queries = [`${mainArtist} ${title}`, `${track.artist} ${track.title}`];
+  // «(из фильма …)» leads the search to clips of the film. «(Part II)» is needed to find the right song.
+  const short = title.replace(/\s*[([{][^)\]}]*[)\]}]/g, '').trim() || title;
+  const names = title.length - short.length > LONG_REMARK ? [short, title] : [title, short];
+  const queries = [...names.map((name) => `${mainArtist} ${name}`), `${track.artist} ${track.title}`];
   for (const query of new Set(queries)) {
     const found = await provider.searchTracks(query, { limit: 20, signal });
     const matches = bestMatches(track, found);
     if (matches.length > 0) return matches;
+    passedOver.push(...found);
   }
   return [];
 }

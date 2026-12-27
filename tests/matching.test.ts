@@ -6,12 +6,18 @@ import {
   coreTitle,
   isFoundByLyrics,
   isNamedLike,
+  guestsIn,
+  isUnsureName,
   mainArtist,
   MATCH_THRESHOLD,
   matchScore,
   mergeTracks,
   normalize,
+  piecesOf,
   rankByQuery,
+  singersIn,
+  singersOf,
+  songName,
   splitArtists,
   tidyTitle,
   versionsOf,
@@ -37,6 +43,31 @@ describe('normalize', () => {
     expect(normalize('Кино')).toBe('kino');
     expect(normalize('Ёлка Йогурт')).toBe('elka iogurt');
     expect(normalize('Ақ пен Қара')).toBe('ak pen kara');
+  });
+
+  it.each([
+    ['Rock ＆ Roll', 'rock and roll'],
+    ['Beyoncé’s “Halo”', 'beyonces halo'],
+    ['𝕳𝖔𝖑𝖞 ✨ Ghost №7', 'holy ghost no7'],
+    ['  «Ой, що ж то»…  ', 'oi scho zh to'],
+    ['ΒΑΣΙΛΗΣ', 'βασιλης'],
+    ['𠀀字', '𠀀字'],
+    ['!!!', ''],
+  ])('reads %s', (text, plain) => {
+    expect(normalize(text)).toBe(plain);
+    expect(normalize(plain)).toBe(plain);
+  });
+});
+
+describe('songName', () => {
+  it('does not mix up thousands of names', () => {
+    const titles = Array.from({ length: 7000 }, (_, number) => `Song ${number} (Live)`);
+    for (const again of [false, true]) {
+      const names = titles.map(songName);
+      expect(names[0], String(again)).toBe('song 0');
+      expect(names[6999]).toBe('song 6999');
+      expect(new Set(names).size).toBe(7000);
+    }
   });
 });
 
@@ -86,8 +117,15 @@ describe('splitArtists', () => {
 describe('versionsOf', () => {
   it('spots versions in English and Russian', () => {
     expect(versionsOf('Song (Slowed + Reverb)')).toEqual(['slowed']);
+    expect(versionsOf('Песня (замедленная версия)')).toEqual(['slowed']);
+    expect(versionsOf('Песня (sped uppp)')).toEqual(['sped']);
+    expect(versionsOf('Song speedup')).toEqual(['sped']);
+    expect(versionsOf('Slow Dancing')).toEqual([]);
+    expect(versionsOf('Speed of Light')).toEqual([]);
     expect(versionsOf('Песня (Кавер)')).toEqual(['cover']);
     expect(versionsOf('Песня (ремикс)')).toEqual(['remix']);
+    expect(versionsOf('Get Lucky (Music Box Version of Daft Punk)')).toEqual(['cover']);
+    expect(versionsOf("Love Story (Taylor's Version)")).toEqual([]);
     expect(versionsOf('Alive')).toEqual([]);
     expect(versionsOf('Discover')).toEqual([]);
   });
@@ -119,6 +157,12 @@ describe('matchScore', () => {
       same(
         song('a-ha', 'The Sun Always Shines on T.V.', 0),
         song('DJ', 'a-ha - The Sun Always Shines on T.V.', 300),
+      ),
+    ).toBe(false);
+    expect(
+      same(
+        song('Daft Punk', 'Get Lucky', 225),
+        song('Music Box Mania', 'Get Lucky (Tinkling Daft Punk)', 225, 'yandex'),
       ),
     ).toBe(false);
     // Of two equal ones the artist's own goes first.
@@ -311,6 +355,16 @@ describe('isFoundByLyrics', () => {
   });
 });
 
+describe('singersOf', () => {
+  it.each([
+    ['Calvin Harris', 'Feels (feat. Pharrell Williams, Katy Perry & Big Sean)', 4],
+    ['Calvin Harris', 'Feels [ft. Katy Perry]', 2],
+    ['Calvin Harris', 'Feels ft Katy Perry', 2],
+    ['Daft Punk', 'Defeat', 1],
+    ['A, B', 'Shift (Live)', 2],
+  ])('%s - %s', (artist, title, count) => expect(singersOf({ artist, title })).toHaveLength(count));
+});
+
 describe('mainArtist', () => {
   it('takes the first of several and keeps whole names whole', () => {
     expect(mainArtist('Kai Angel, 9mice')).toBe('Kai Angel');
@@ -319,7 +373,48 @@ describe('mainArtist', () => {
     expect(mainArtist('Miyagi & Эндшпиль, Рем Дигга')).toBe('Miyagi & Эндшпиль');
     expect(mainArtist('Tyler, The Creator, Kali Uchis')).toBe('Tyler, The Creator');
     expect(mainArtist('Lil Nas X')).toBe('Lil Nas X');
+    expect(mainArtist('MACAN (feat. A.V.G)')).toBe('MACAN');
+    expect(mainArtist('FT Island')).toBe('FT Island');
   });
+});
+
+describe('piecesOf', () => {
+  const several = ['Lady Gaga & Bruno Mars', 'A.V.G & Скриптонит'];
+  it.each([
+    ['Kai Angel', ['Kai Angel']],
+    ['Kai Angel, 9mice; Lottery Billz', ['Kai Angel', '9mice', 'Lottery Billz']],
+    ['MACAN feat. A.V.G', ['MACAN', 'A.V.G']],
+    ['MACAN (feat. A.V.G)', ['MACAN', 'A.V.G']],
+    ['MACAN (feat. A.V.G & Скриптонит)', ['MACAN', 'A.V.G', 'Скриптонит']],
+    ['Tyga x Doja Cat', ['Tyga', 'Doja Cat']],
+    ['Тимати х Егор Крид', ['Тимати', 'Егор Крид']],
+    ['Dimitri Vegas vs. Martin Garrix', ['Dimitri Vegas', 'Martin Garrix']],
+    ['Kali Uchis, Tyler, The Creator, Lil Nas X', ['Kali Uchis', 'Tyler, The Creator', 'Lil Nas X']],
+    ['Earth, Wind & Fire', ['Earth, Wind & Fire']],
+    ['Баста, Miyagi & Эндшпиль', ['Баста', 'Miyagi & Эндшпиль']],
+    ['Lady Gaga & Bruno Mars', ['Lady Gaga', 'Bruno Mars']],
+    ['Король и Шут', ['Король и Шут']],
+    ['AC/DC', ['AC/DC']],
+    ['Кино (СССР)', ['Кино (СССР)']],
+    ['', []],
+  ])('%s', (artist, names) => {
+    const pieces = piecesOf(artist, several);
+    expect(pieces.flatMap(({ name }) => name ?? [])).toEqual(names);
+    // Nothing of the line is lost on the screen.
+    expect(pieces.map(({ text }) => text).join('')).toBe(artist);
+  });
+  it('asks a catalog only about names that may be several', () => {
+    const all = 'Король и Шут, AC/DC, Florence + The Machine, Earth, Wind & Fire, Иван Дорн, Lil Nas X';
+    expect(singersIn(all).filter(isUnsureName)).toEqual(['Король и Шут', 'AC/DC', 'Florence + The Machine']);
+  });
+});
+
+describe('guestsIn', () => {
+  it.each([
+    ['Feels (feat. Pharrell Williams, Katy Perry & Big Sean)', 'Pharrell Williams, Katy Perry & Big Sean'],
+    ['Feels ft Katy Perry', 'Katy Perry'],
+    ['Defeat', ''],
+  ])('%s', (title, guests) => expect(guestsIn(title)).toBe(guests));
 });
 
 describe('blendTracks', () => {

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { DownloadAll } from '@/components/lists/DownloadAll';
+import { Suggestions } from '@/components/lists/Suggestions';
 import { TrackListScreen } from '@/components/lists/TrackListScreen';
 import { Empty } from '@/components/ui/Empty';
 import { IconButton } from '@/components/ui/IconButton';
@@ -29,6 +30,9 @@ export default function PlaylistScreen() {
       tracks={data?.tracks}
       isLoading={isLoading}
       playlistId={playlistId}
+      footer={
+        data ? <Suggestions playlistId={playlistId} title={data.title} tracks={data.tracks} /> : undefined
+      }
       empty={
         <Empty icon={Library} title={t('library.emptyPlaylist')} hint={t('library.emptyPlaylistHint')} />
       }

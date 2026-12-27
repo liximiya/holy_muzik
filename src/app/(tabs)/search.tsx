@@ -1,12 +1,11 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
   type TextInputInstance,
 } from 'react-native';
@@ -21,18 +20,19 @@ import { Moods } from '@/components/search/Moods';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Failure } from '@/components/ui/Failure';
-import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Clock, Close, Link, Search } from '@/components/ui/icons';
 import { Pivots } from '@/components/ui/Pivots';
 import { RowPlaceholders } from '@/components/ui/Placeholder';
 import { Screen } from '@/components/ui/Screen';
+import { SearchField } from '@/components/ui/SearchField';
 import { SectionTitle } from '@/components/ui/Section';
 import { Spinner } from '@/components/ui/Spinner';
 import { Text } from '@/components/ui/Text';
 import { UnderHeader } from '@/components/ui/UnderHeader';
 import { useChoosing } from '@/hooks/useChoosing';
 import { useDock } from '@/hooks/useDock';
+import { useSides } from '@/hooks/useSides';
 import { useT } from '@/i18n';
 import { sourceName } from '@/i18n/sourceName';
 import { SEARCHABLE } from '@/providers/registry';
@@ -40,18 +40,16 @@ import type { CollectionKind, CollectionSummary, MergedTrack, SourceId } from '@
 import { isMusicLink } from '@/services/import/links';
 import { openText } from '@/services/openText';
 import { playTracks } from '@/services/player/controller';
-import { useLook } from '@/services/player/look';
 import { useBestArtist, useCollectionSearch, useSettled, useTrackSearch } from '@/services/search';
+import { noteInterest } from '@/services/taste/opinions';
 import { forgetSearch, forgetSearches, rememberSearch, useRecentSearches } from '@/store/recentSearches';
 import { useSettings } from '@/store/settings';
 import { useOnTabPress } from '@/store/tabPress';
-import { color, GUTTER, size, typography } from '@/theme';
+import { color, GUTTER, size } from '@/theme';
 
 type Part = 'all' | 'songs' | Exclude<CollectionKind, 'chart'>;
 
 const SHOWN_QUERIES = 4;
-/** How tall the field is. */
-const FIELD = 56;
 
 export default function SearchScreen() {
   const t = useT();
@@ -105,9 +103,15 @@ export default function SearchScreen() {
     { value: 'playlist' as const, title: t('search.playlists') },
   ];
   return (
-    <Screen melt={0}>
-      <View style={{ paddingTop: insets.top + 14 }}>
-        <Field input={input} text={text} onChange={setText} />
+    <Screen melt={0} toEdges>
+      <View style={{ paddingTop: insets.top + 14, paddingLeft: insets.left, paddingRight: insets.right }}>
+        <SearchField
+          input={input}
+          text={text}
+          placeholder={t('search.placeholder')}
+          onChange={setText}
+          onSubmit={() => rememberSearch(text)}
+        />
         {!isLink && text.trim().length > 1 && <Pivots items={parts} value={part} onChange={setPart} />}
       </View>
       <UnderHeader>
@@ -125,81 +129,24 @@ export default function SearchScreen() {
   );
 }
 
-interface FieldProps {
-  input: RefObject<TextInputInstance | null>;
-  text: string;
-  onChange: (text: string) => void;
-}
-
-const START = { start: 0, end: 0 };
-
-/** The brightest glass on the page: nobody should have to look for the place to look for music. */
-function Field({ input, text, onChange }: FieldProps) {
-  const t = useT();
-  const halo = useLook((state) => state.halo);
-  const [isTyping, setTyping] = useState(false);
-
-  // "Back" hides the keyboard but leaves the cursor in the field, and then a tap on the tab
-  // would not bring the keyboard again.
-  useEffect(() => {
-    const hidden = Keyboard.addListener('keyboardDidHide', () => input.current?.blur());
-    return () => hidden.remove();
-  }, [input]);
-
-  return (
-    <Pressable accessible={false} onPress={() => input.current?.focus()} style={styles.field}>
-      <Glass
-        radius={FIELD / 2}
-        tint={isTyping ? halo : undefined}
-        depth={0.22}
-        milk={isTyping ? 0.3 : 0.24}
-      />
-      <Search size={24} strokeWidth={2.3} />
-      <TextInput
-        ref={input}
-        value={text}
-        onChangeText={onChange}
-        onSubmitEditing={() => rememberSearch(text)}
-        onFocus={() => setTyping(true)}
-        onBlur={() => setTyping(false)}
-        // A long line is read from its beginning; the field itself would show the end.
-        selection={isTyping ? undefined : START}
-        placeholder={t('search.placeholder')}
-        accessibilityLabel={t('search.placeholder')}
-        placeholderTextColor={color.secondary}
-        cursorColor={halo}
-        selectionColor="rgba(255,255,255,0.3)"
-        returnKeyType="search"
-        autoCapitalize="none"
-        autoCorrect={false}
-        maxFontSizeMultiplier={1.15}
-        style={styles.input}
-      />
-      {text.length > 0 && (
-        <IconButton
-          icon={Close}
-          label={t('common.clear')}
-          onPress={() => {
-            onChange('');
-            input.current?.focus();
-          }}
-        />
-      )}
-    </Pressable>
-  );
+/** The lists go to the edges of the screen, their rows do not. */
+function useInside() {
+  const { contentPadding } = useDock();
+  const { left, right } = useSides();
+  return { paddingBottom: contentPadding, paddingLeft: left, paddingRight: right };
 }
 
 /** Before the first letter: what was looked for lately, and music for those who do not know what they want. */
 function Start({ onChoose }: { onChoose: (query: string) => void }) {
   const t = useT();
-  const { contentPadding } = useDock();
+  const inside = useInside();
   const queries = useRecentSearches((state) => state.queries);
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingBottom: contentPadding }}
+      contentContainerStyle={inside}
     >
       {queries.length > 0 && (
         <View style={styles.recents}>
@@ -259,9 +206,15 @@ function LinkCard({ text }: { text: string }) {
   );
 }
 
+/** Something that was looked for is being opened. */
+function onFound(query: string, { kind, title, artworkUrl }: CollectionSummary): void {
+  rememberSearch(query);
+  if (kind === 'artist') void noteInterest(title, artworkUrl).catch(() => undefined);
+}
+
 function Tracks({ query, isEverything }: { query: string; isEverything: boolean }) {
   const t = useT();
-  const { contentPadding } = useDock();
+  const inside = useInside();
   const [source, setSource] = useState<SourceId | null>(null);
   const disabled = useSettings((state) => state.disabledSources);
   const { tracks, isByLyrics, isLoading, error, retry } = useTrackSearch(query, source);
@@ -291,7 +244,7 @@ function Tracks({ query, isEverything }: { query: string; isEverything: boolean 
 
   const [first] = tracks;
   const best = artist ? (
-    <BestMatch artist={artist} onOpen={() => rememberSearch(query)} />
+    <BestMatch artist={artist} onOpen={() => onFound(query, artist)} />
   ) : isEverything && first ? (
     <BestMatch track={first} isByLyrics={isByLyrics} onPlay={() => onPress(0)} />
   ) : null;
@@ -340,7 +293,7 @@ function Tracks({ query, isEverything }: { query: string; isEverything: boolean 
           )}
         </View>
       }
-      contentContainerStyle={{ paddingBottom: contentPadding }}
+      contentContainerStyle={inside}
       renderItem={({ item, index }) => (
         <TrackRow
           track={item}
@@ -357,7 +310,7 @@ function Tracks({ query, isEverything }: { query: string; isEverything: boolean 
 
 function Collections({ kind, query }: { kind: CollectionKind; query: string }) {
   const t = useT();
-  const { contentPadding } = useDock();
+  const inside = useInside();
   const { data, isLoading, error, refetch } = useCollectionSearch(kind, query, true);
   const list = useAnswerFromTop<CollectionSummary>(query);
   return (
@@ -367,7 +320,7 @@ function Collections({ kind, query }: { kind: CollectionKind; query: string }) {
       keyExtractor={(item) => `${item.source}:${item.sourceId}`}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingBottom: contentPadding }}
+      contentContainerStyle={inside}
       ListEmptyComponent={
         isLoading || query.length < 2 ? (
           <RowPlaceholders />
@@ -377,31 +330,12 @@ function Collections({ kind, query }: { kind: CollectionKind; query: string }) {
           <Empty icon={Search} title={t('search.nothing')} />
         )
       }
-      renderItem={({ item }) => <CollectionRow item={item} onOpen={() => rememberSearch(query)} />}
+      renderItem={({ item }) => <CollectionRow item={item} onOpen={() => onFound(query, item)} />}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  field: {
-    height: FIELD,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginHorizontal: GUTTER - 6,
-    marginBottom: 8,
-    paddingLeft: 19,
-    paddingRight: 6,
-  },
-  input: {
-    ...typography.heading,
-    lineHeight: undefined,
-    flex: 1,
-    alignSelf: 'stretch',
-    paddingVertical: 0,
-    paddingHorizontal: 0,
-    color: color.text,
-  },
   recents: {
     flexDirection: 'row',
     alignItems: 'center',

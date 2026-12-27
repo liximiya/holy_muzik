@@ -14,9 +14,18 @@ export const queryClient = new QueryClient({
   },
 });
 
-export type LibraryPart = 'likes' | 'playlists' | 'history' | 'downloads';
+export type LibraryPart = 'likes' | 'playlists' | 'history' | 'downloads' | 'mixes';
+
+const watchers = new Set<(part: LibraryPart) => void>();
 
 /** Lists read from the database are cached; call this after changing it. */
 export function refreshLibrary(part: LibraryPart): void {
   void queryClient.invalidateQueries({ queryKey: ['library', part] });
+  watchers.forEach((watch) => watch(part));
+}
+
+/** For what is not a screen but still depends on the library. */
+export function watchLibrary(watch: (part: LibraryPart) => void): () => void {
+  watchers.add(watch);
+  return () => void watchers.delete(watch);
 }

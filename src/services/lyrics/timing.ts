@@ -18,10 +18,18 @@ const MAX_LETTERS_PER_SECOND = 28;
 /** The moments at which each line is sung. */
 export type Timing = ReadonlyMap<string, readonly number[]>;
 
+/** Two libraries may write the same line with other capitals, commas and spaces. */
+export function lettersOf(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
 export function timingOf(lines: readonly LyricLine[]): Timing {
   const timing = new Map<string, number[]>();
   for (const { text, timeMs } of lines) {
-    const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const key = lettersOf(text);
     if (key.length < MIN_LETTERS) continue;
     const times = timing.get(key);
     if (times) times.push(timeMs);

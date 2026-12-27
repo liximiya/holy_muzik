@@ -1,0 +1,2 @@
+<!-- An even number of times, so that it ends where it began. It is finite on purpose: a light that never rests keeps the whole launcher drawing. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android" android:duration="1700" android:fromAlpha="1" android:interpolator="@android:interpolator/accelerate_decelerate" android:repeatCount="13" android:repeatMode="reverse" android:toAlpha="0.08" />

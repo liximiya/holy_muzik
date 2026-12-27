@@ -4,11 +4,17 @@ import { likedIds, setLiked } from '@/db/library';
 import { refreshLibrary } from '@/lib/queryClient';
 import type { Track } from '@/providers/types';
 
-/** Ids only: every row of every list asks whether its track is liked. */
-export const useLikes = create<{ ids: ReadonlySet<string> }>()(() => ({ ids: new Set() }));
+interface Likes {
+  /** Ids only: every row of every list asks whether its track is liked. */
+  ids: ReadonlySet<string>;
+  /** False until the list is read for the first time. */
+  areKnown: boolean;
+}
+
+export const useLikes = create<Likes>()(() => ({ ids: new Set(), areKnown: false }));
 
 export async function loadLikes(): Promise<void> {
-  useLikes.setState({ ids: new Set(await likedIds()) });
+  useLikes.setState({ ids: new Set(await likedIds()), areKnown: true });
 }
 
 export function useIsLiked(trackId: string | undefined): boolean {

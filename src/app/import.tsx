@@ -1,27 +1,27 @@
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
+import HolyPlayer from 'holy-player';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FavouritesCard } from '@/components/import/FavouritesCard';
-import { TopBar } from '@/components/lists/TrackListScreen';
 import { sheetStyles } from '@/components/sheets/styles';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
-import { Paste } from '@/components/ui/icons';
+import { Paper, Paste } from '@/components/ui/icons';
 import { Screen } from '@/components/ui/Screen';
 import { ServiceMark, type MarkedService } from '@/components/ui/ServiceMark';
 import { Text } from '@/components/ui/Text';
-import { createPlaylist } from '@/db/library';
+import { BELOW_BAR, TopBar } from '@/components/ui/TopBar';
 import { useDock } from '@/hooks/useDock';
 import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
 import { errorKey, useLanguage, useT } from '@/i18n';
 import { sourceName } from '@/i18n/sourceName';
 import { formatDate } from '@/lib/format';
-import { refreshLibrary } from '@/lib/queryClient';
 import { showToast } from '@/lib/toast';
-import { matchList } from '@/services/import/matchList';
+import { bringLists } from '@/services/import/bringLists';
+import { listsIn, WANTED_FILES, type FoundList } from '@/services/import/files';
 import { parseTextList, withoutRepeats } from '@/services/import/textList';
 import { openText } from '@/services/openText';
 import { color, GUTTER } from '@/theme';
@@ -44,7 +44,7 @@ export default function ImportScreen() {
   };
   useEffect(showList, [keyboard, isListFocused]);
   return (
-    <Screen over={<TopBar title={t('import.title')} isSolid={isScrolled} />}>
+    <Screen over={<TopBar title={t('import.title')} isScrolled={isScrolled} />}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         ref={scroll}
@@ -54,7 +54,7 @@ export default function ImportScreen() {
         contentContainerStyle={[
           styles.content,
           {
-            paddingTop: insets.top + 64,
+            paddingTop: insets.top + BELOW_BAR + 12,
             paddingBottom: Math.max(contentPadding, insets.bottom + keyboard + 24),
           },
         ]}
@@ -152,33 +152,48 @@ function ByList({ onFocusChange }: { onFocusChange: (isFocused: boolean) => void
 
   useEffect(() => () => search.current?.abort(), []);
 
-  const start = async () => {
-    const entries = withoutRepeats(parseTextList(text));
-    if (entries.length === 0) return;
+  /** Looks for all these songs. The words on the screen follow, and leaving the page stops it. */
+  const bring = async (lists: readonly FoundList[]) => {
     Keyboard.dismiss();
     const controller = new AbortController();
     search.current = controller;
-    const total = entries.length;
+    const total = lists.reduce((sum, { songs }) => sum + songs.length, 0);
     setProgress({ done: 0, found: 0, total });
     try {
-      const tracks = await matchList(
-        entries,
+      const { found, playlists } = await bringLists(
+        lists,
         (done, found) => setProgress({ done, found, total }),
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      showToast({ key: 'import.done', params: { found: tracks.length, total } });
-      if (tracks.length === 0) return;
-      const id = await createPlaylist(
-        t('import.listName', { date: formatDate(new Date(), language) }),
-        tracks,
-      );
-      refreshLibrary('playlists');
-      router.replace({ pathname: '/playlist/[id]', params: { id: String(id) } });
+      showToast({ key: 'import.done', params: { found, total } });
+      if (found === 0) return;
+      const [id] = playlists;
+      const isAlone = playlists.length === 1 && lists.length === 1;
+      if (isAlone) router.replace({ pathname: '/playlist/[id]', params: { id: String(id) } });
+      else router.dismissTo('/library');
     } catch (error) {
       showToast({ key: errorKey(error) });
     } finally {
       setProgress(null);
+    }
+  };
+
+  const start = () => {
+    const songs = withoutRepeats(parseTextList(text));
+    const title = t('import.listName', { date: formatDate(new Date(), language) });
+    if (songs.length > 0) void bring([{ title, isLiked: false, songs }]);
+  };
+
+  const pickFiles = async () => {
+    try {
+      const files = await HolyPlayer.pickTexts(WANTED_FILES);
+      if (!files) return;
+      const lists = files.flatMap(listsIn);
+      if (lists.length > 0) await bring(lists);
+      else showToast({ key: 'import.nothing' });
+    } catch (error) {
+      showToast({ key: errorKey(error) });
     }
   };
 
@@ -213,21 +228,23 @@ function ByList({ onFocusChange }: { onFocusChange: (isFocused: boolean) => void
           </Text>
         </View>
       ) : (
-        <View style={styles.buttons}>
-          <Button
-            icon={Paste}
-            title={t('import.paste')}
-            onPress={() => void paste(setText)}
-            style={styles.button}
-          />
-          <Button
-            kind="primary"
-            title={t('import.find')}
-            disabled={!text.trim()}
-            onPress={() => void start()}
-            style={styles.button}
-          />
-        </View>
+        <>
+          <View style={styles.buttons}>
+            <Button
+              icon={Paste}
+              title={t('import.paste')}
+              onPress={() => void paste(setText)}
+              style={styles.button}
+            />
+            <Button
+              icon={Paper}
+              title={t('import.file')}
+              onPress={() => void pickFiles()}
+              style={styles.button}
+            />
+          </View>
+          <Button kind="primary" title={t('import.find')} disabled={!text.trim()} onPress={start} />
+        </>
       )}
     </View>
   );

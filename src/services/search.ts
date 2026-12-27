@@ -2,13 +2,15 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { isAbortError } from '@/lib/http';
+import { queryClient } from '@/lib/queryClient';
 import { blendCollections } from '@/providers/collections';
 import { isNamedLike } from '@/providers/matching';
 import { deezer, providerOf, SEARCHABLE, yandex, youtube } from '@/providers/registry';
-import type { CollectionKind, CollectionSummary, MergedTrack, SourceId } from '@/providers/types';
+import type { CollectionKind, CollectionSummary, MergedTrack, SourceId, Track } from '@/providers/types';
 import { isSourceEnabled } from '@/store/settings';
 
 import { resolver } from './player/resolver';
+import { closenessTo, portraitQuery } from './taste/portrait';
 
 /** The value after the user has stopped typing for a moment. */
 export function useSettled<T>(value: T, delayMs = 320): T {
@@ -41,6 +43,12 @@ const EMPTY: TrackSearch = {
 const remembered = new Map<string, TrackSearch>();
 const REMEMBER = 20;
 
+/** The home page has already looked up whom the user listens to. */
+function closeness({ artist }: Track): number {
+  const portrait = queryClient.getQueryData(portraitQuery.queryKey);
+  return portrait ? closenessTo(portrait, artist) : 1;
+}
+
 /** Songs from every service at once. Rows appear as soon as the fastest one answers. */
 export function useTrackSearch(query: string, source: SourceId | null): TrackSearch & { retry: () => void } {
   const key = query.length < 2 ? '' : `${source ?? 'all'}|${query.toLowerCase()}`;
@@ -64,7 +72,7 @@ export function useTrackSearch(query: string, source: SourceId | null): TrackSea
         query,
         source ? [source] : SEARCHABLE,
         (tracks, isByLyrics) => show({ tracks, isByLyrics, isLoading: true }),
-        controller.signal,
+        { signal: controller.signal, closeness },
       )
       .then((answer) => {
         const state = show({ ...answer, isLoading: false });

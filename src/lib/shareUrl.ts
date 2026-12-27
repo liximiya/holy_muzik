@@ -16,6 +16,6 @@ export function shareUrl(track: Track): string {
       return `https://music.apple.com/song/${id}`;
     default:
       // SoundCloud and Audius addresses are built from names, not from ids.
-      return `https://music.youtube.com/search?q=${encodeURIComponent(`${track.artist} ${track.title}`)}`;
+      return `https://music.youtube.com/search?q=${encodeURIComponent(`${track.artist} ${track.title}`.trim())}`;
   }
 }

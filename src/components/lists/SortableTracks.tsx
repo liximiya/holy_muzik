@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { ArrowsView } from 'holy-player';
 import { memo, useEffect, useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -14,6 +15,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
 
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
@@ -23,6 +25,7 @@ import { Text } from '@/components/ui/Text';
 import { TrackCover } from '@/components/ui/TrackCover';
 import { useFromUI } from '@/hooks/useFromUI';
 import { artistName, useT } from '@/i18n';
+import { device } from '@/lib/device';
 import type { Track } from '@/providers/types';
 import { useLook } from '@/services/player/look';
 import { color, motion, radius } from '@/theme';
@@ -43,6 +46,9 @@ const EDGE = 64;
 const FASTEST = 1100;
 
 const GLIDE = { duration: 240, easing: motion.easeOut };
+
+/** The arrows of a remote look for the next button by the layout alone, and know nothing of transforms. */
+const { isTv } = device;
 
 type Places = Record<string, number>;
 
@@ -75,6 +81,7 @@ interface Props {
   removeLabel: string;
   header?: ReactElement;
   onPress?: (index: number) => void;
+  onLongPress?: (index: number) => void;
   onMove: (from: number, to: number) => void;
   onRemove: (index: number) => void;
 }
@@ -118,6 +125,7 @@ export function SortableTracks({
   removeLabel,
   header,
   onPress,
+  onLongPress,
   onMove,
   onRemove,
 }: Props) {
@@ -137,6 +145,8 @@ export function SortableTracks({
   /** The finger: how far it has moved, and how far the list had been scrolled when it came. */
   const moved = useSharedValue(0);
   const scrolled = useSharedValue(0);
+  /** The row is carried by the arrows of a remote, and the list only follows it. */
+  const isByArrows = useSharedValue(false);
   const drag: Drag = {
     places: useSharedValue(places),
     count: useSharedValue(count),
@@ -172,6 +182,29 @@ export function SortableTracks({
     tick();
   };
 
+  const take = (id: string, row: number) => {
+    'worklet';
+    drag.from.set(row);
+    drag.to.set(row);
+    drag.held.set(id);
+    hold(id);
+  };
+  const put = (isCanceled: boolean) => {
+    'worklet';
+    if (drag.held.get() === null) return;
+    const from = drag.from.get();
+    const to = isCanceled ? from : drag.to.get();
+    if (from !== to) {
+      const known = drag.places.get();
+      const next: Places = {};
+      for (const id of Object.keys(known)) next[id] = shifted(known[id] ?? 0, from, to);
+      drag.places.set(next);
+      drop(from, to);
+    }
+    drag.held.set(null);
+    hold(null);
+  };
+
   const pan = usePanGesture({
     minDistance: 2,
     hitSlop: { right: 0, width: HANDLE },
@@ -181,13 +214,11 @@ export function SortableTracks({
       const known = drag.places.get();
       const id = Object.keys(known).find((key) => known[key] === row);
       if (id === undefined) return;
+      isByArrows.set(false);
       moved.set(event.translationY);
       scrolled.set(offset.get());
-      drag.from.set(row);
-      drag.to.set(row);
-      drag.held.set(id);
+      take(id, row);
       aim();
-      hold(id);
     },
     onUpdate: (event) => {
       'worklet';
@@ -197,24 +228,33 @@ export function SortableTracks({
     },
     onFinalize: (event) => {
       'worklet';
-      if (drag.held.get() === null) return;
-      const from = drag.from.get();
-      const to = event.canceled ? from : drag.to.get();
-      if (from !== to) {
-        const known = drag.places.get();
-        const next: Places = {};
-        for (const id of Object.keys(known)) next[id] = shifted(known[id] ?? 0, from, to);
-        drag.places.set(next);
-        drop(from, to);
-      }
-      drag.held.set(null);
-      hold(null);
+      put(event.canceled);
     },
   });
 
+  /** The middle button of a remote has taken the row or lets it go. */
+  const press = (id: string, isTaken: boolean) => {
+    'worklet';
+    if (!isTaken) return put(false);
+    const row = drag.places.get()[id];
+    if (row === undefined) return;
+    isByArrows.set(true);
+    drag.top.set(row * ROW);
+    take(id, row);
+  };
+  const step = (by: number) => {
+    'worklet';
+    if (drag.held.get() === null) return;
+    const to = clamp(drag.to.get() + by, 0, drag.count.get() - 1);
+    drag.to.set(to);
+    drag.top.set(withTiming(to * ROW, GLIDE));
+  };
+  const onTake = (id: string, isTaken: boolean) => scheduleOnUI(press, id, isTaken);
+  const onStep = (by: number) => scheduleOnUI(step, by);
+
   const onScroll = useAnimatedScrollHandler((event) => {
     offset.set(event.contentOffset.y);
-    if (drag.held.get() !== null) aim();
+    if (drag.held.get() !== null && !isByArrows.get()) aim();
   });
   useAnimatedReaction(
     () => firstOf(offset.get() - head.get()),
@@ -277,8 +317,11 @@ export function SortableTracks({
                   removeLabel={removeLabel}
                   drag={drag}
                   onPress={onPress}
+                  onLongPress={onLongPress}
                   onMove={onMove}
                   onRemove={onRemove}
+                  onTake={onTake}
+                  onStep={onStep}
                 />
               )
             );
@@ -289,7 +332,10 @@ export function SortableTracks({
   );
 }
 
-interface RowProps extends Pick<Props, 'surface' | 'removeLabel' | 'onPress' | 'onMove' | 'onRemove'> {
+interface RowProps extends Pick<
+  Props,
+  'surface' | 'removeLabel' | 'onPress' | 'onLongPress' | 'onMove' | 'onRemove'
+> {
   id: string;
   track: Track;
   index: number;
@@ -297,6 +343,8 @@ interface RowProps extends Pick<Props, 'surface' | 'removeLabel' | 'onPress' | '
   isSimilar: boolean;
   isCarried: boolean;
   drag: Drag;
+  onTake: (id: string, isTaken: boolean) => void;
+  onStep: (by: number) => void;
 }
 
 const Row = memo(function Row({
@@ -310,8 +358,11 @@ const Row = memo(function Row({
   removeLabel,
   drag,
   onPress,
+  onLongPress,
   onMove,
   onRemove,
+  onTake,
+  onStep,
 }: RowProps) {
   const t = useT();
   const ofSong = useLook((state) => state.surface);
@@ -345,10 +396,13 @@ const Row = memo(function Row({
     },
   );
 
-  const place = useAnimatedStyle(() => ({
-    elevation: 6 * lifted.get(),
-    transform: [{ translateY: y.get() }, { scale: 1 + 0.025 * lifted.get() }],
-  }));
+  const place = useAnimatedStyle(() => {
+    const elevation = 6 * lifted.get();
+    const scale = 1 + 0.025 * lifted.get();
+    return isTv
+      ? { elevation, top: y.get(), transform: [{ scale }] }
+      : { elevation, transform: [{ translateY: y.get() }, { scale }] };
+  });
   const plate = useAnimatedStyle(() => ({ opacity: lifted.get() }));
 
   return (
@@ -369,6 +423,7 @@ const Row = memo(function Row({
           onMove(index, index + (nativeEvent.actionName === 'moveUp' ? -1 : 1))
         }
         onPress={onPress && (() => onPress(index))}
+        onLongPress={onLongPress && (() => onLongPress(index))}
         style={styles.info}
       >
         <View>
@@ -393,9 +448,20 @@ const Row = memo(function Row({
           onPress={() => onRemove(index)}
         />
       )}
-      <View style={styles.handle} pointerEvents="none">
-        <Grip size={22} color={color.tertiary} />
-      </View>
+      {isTv ? (
+        <ArrowsView
+          isCarried
+          onTake={({ nativeEvent }) => onTake(id, nativeEvent.isTaken)}
+          onStep={({ nativeEvent }) => onStep(nativeEvent.by)}
+          style={[styles.handle, styles.round]}
+        >
+          <Grip size={22} color={color.tertiary} />
+        </ArrowsView>
+      ) : (
+        <View style={styles.handle} pointerEvents="none">
+          <Grip size={22} color={color.tertiary} />
+        </View>
+      )}
     </Animated.View>
   );
 });
@@ -424,4 +490,5 @@ const styles = StyleSheet.create({
   info: { flex: 1, height: '100%', flexDirection: 'row', alignItems: 'center', gap: 12 },
   names: { flex: 1, gap: 1 },
   handle: { width: HANDLE, height: ROW, alignItems: 'center', justifyContent: 'center' },
+  round: { height: HANDLE, borderRadius: HANDLE / 2 },
 });

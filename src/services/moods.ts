@@ -2,12 +2,15 @@ import { queryOptions } from '@tanstack/react-query';
 
 import { tasteOf } from '@/db/library';
 import { queryClient } from '@/lib/queryClient';
-import { shuffled } from '@/lib/random';
+import { draw, inTurn, luckOf, shuffled } from '@/lib/random';
 import { yandex } from '@/providers/registry';
-import type { Track } from '@/providers/types';
+import type { CollectionSummary, Track } from '@/providers/types';
+import { readJson, writeJson } from '@/store/storage';
 
 import { fetchCollection } from './collections';
 import { mixRadio } from './player/similar';
+import { dateKey, dayStart } from './taste/calendar';
+import { isRefusedBy, refusals } from './taste/portrait';
 
 /** What each mood, genre and decade is called by the service, and the light it is seen in. */
 export const MOODS = {
@@ -72,9 +75,29 @@ export function seasonOf(date: Date): MoodId {
   return (['winter', 'spring', 'summer', 'autumn'] as const)[Math.floor(((month + 1) % 12) / 3)] ?? 'winter';
 }
 
+/** The genres the user listens to come before the others. */
 export function moodGroups(
+  favourites: readonly MoodId[] = [],
   now = new Date(),
 ): readonly { id: 'mood' | 'doing' | 'genre' | 'time'; moods: MoodId[] }[] {
+  const genres: MoodId[] = [
+    'rap',
+    'pop',
+    'rock',
+    'phonk',
+    'electronic',
+    'rnb',
+    'indie',
+    'dance',
+    'alternative',
+    'metal',
+    'punk',
+    'kpop',
+    'chanson',
+    'jazz',
+    'classical',
+    'soundtracks',
+  ];
   return [
     {
       id: 'mood',
@@ -87,22 +110,8 @@ export function moodGroups(
     {
       id: 'genre',
       moods: [
-        'rap',
-        'pop',
-        'rock',
-        'phonk',
-        'electronic',
-        'rnb',
-        'indie',
-        'dance',
-        'alternative',
-        'metal',
-        'punk',
-        'kpop',
-        'chanson',
-        'jazz',
-        'classical',
-        'soundtracks',
+        ...favourites.filter((genre) => genres.includes(genre)),
+        ...genres.filter((genre) => !favourites.includes(genre)),
       ],
     },
     {
@@ -120,6 +129,47 @@ export function moodQuery(id: MoodId) {
   });
 }
 
+/** Out of so many of the best playlists of a genre… */
+const POPULAR = 24;
+/** …so many come to the home page for a day. */
+const A_DAY = 6;
+const SHELF = 'showcase.own';
+
+export interface GenrePlaylist extends CollectionSummary {
+  genre: MoodId;
+}
+
+interface Shelf {
+  day: string;
+  genres: readonly MoodId[];
+  items: GenrePlaylist[];
+}
+
+/** Playlists of these genres: other ones every day, one genre after another. */
+export async function playlistsOfDay(genres: readonly MoodId[], now = Date.now()): Promise<GenrePlaylist[]> {
+  const day = dateKey(dayStart(now));
+  const saved = readJson<Shelf>(SHELF);
+  if (saved?.day === day && saved.genres.join() === genres.join()) return saved.items;
+  const random = luckOf(`playlists ${day}`);
+  const lists: GenrePlaylist[][] = [];
+  try {
+    // One question at a time: the service does not like several at once.
+    for (const genre of genres) {
+      const found = await queryClient.fetchQuery(moodQuery(genre));
+      const items = found.filter(({ artworkUrl }) => artworkUrl).slice(0, POPULAR);
+      lists.push(draw(items, A_DAY, () => 1, random).map((item) => ({ ...item, genre })));
+    }
+  } catch (error) {
+    // Without a connection yesterday's ones are better than nothing.
+    if (saved && saved.items.length > 0) return saved.items;
+    throw error;
+  }
+  const byId = new Map(inTurn(...lists).map((item) => [item.sourceId, item]));
+  const items = [...byId.values()];
+  if (items.length > 0) writeJson(SHELF, { day, genres, items } satisfies Shelf);
+  return items;
+}
+
 /** Out of so many of the best playlists of a mood… */
 const BEST = 8;
 /** …so many are mixed at a time. */
@@ -134,5 +184,6 @@ export async function moodTracks(id: MoodId): Promise<Track[]> {
   const failure = results.find((result) => result.status === 'rejected');
   if (lists.length === 0 && failure) throw failure.reason;
   const answers = lists.map((tracks) => ({ tracks: shuffled(tracks).slice(0, 60), weight: 1 }));
-  return mixRadio([], answers, [], await tasteOf(), { isAnyVersion: true });
+  const [taste, never] = await Promise.all([tasteOf(), refusals()]);
+  return mixRadio([], answers, [], taste, { isAnyVersion: true, isRefused: isRefusedBy(never) });
 }

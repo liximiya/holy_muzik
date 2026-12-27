@@ -88,6 +88,13 @@ export function releasePage(isDeep: boolean, velocity = 0): void {
   );
 }
 
+/** In two columns nothing lies behind the cover. When the phone is upright again, what was open there is open here. */
+export function settlePage(): void {
+  const { page } = usePlayerView.getState();
+  usePlayerView.setState({ behind: page === 'cover' ? null : page });
+  depth.set(page === 'cover' ? 0 : 1);
+}
+
 /** The finger has started to pull the lyrics up: they must already be there. */
 export function showLyrics(): void {
   if (usePlayerView.getState().behind === null) usePlayerView.setState({ behind: 'lyrics' });

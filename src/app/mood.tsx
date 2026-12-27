@@ -5,10 +5,10 @@ import { StyleSheet } from 'react-native';
 
 import { CoverGrid } from '@/components/lists/CoverGrid';
 import { LightHeader } from '@/components/lists/LightHeader';
-import { TopBar } from '@/components/lists/TrackListScreen';
 import { Failure } from '@/components/ui/Failure';
 import { Screen } from '@/components/ui/Screen';
 import { Spinner } from '@/components/ui/Spinner';
+import { TopBar } from '@/components/ui/TopBar';
 import { errorKey, useT } from '@/i18n';
 import { meshOf } from '@/lib/color';
 import { showToast } from '@/lib/toast';
@@ -41,7 +41,7 @@ export default function MoodScreen() {
   };
 
   return (
-    <Screen mesh={meshOf(MOODS[id].light)} over={<TopBar title={title} isSolid={isScrolled} />}>
+    <Screen mesh={meshOf(MOODS[id].light)} over={<TopBar title={title} isScrolled={isScrolled} />}>
       <CoverGrid
         items={data?.map((item) => ({
           key: item.sourceId,

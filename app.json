@@ -4,9 +4,7 @@
     "slug": "holy-muzik",
     "version": "0.2.0",
     "scheme": "holymuzik",
-    "platforms": [
-      "android"
-    ],
+    "platforms": ["android"],
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B090C",
@@ -24,9 +22,7 @@
       "intentFilters": [
         {
           "action": "SEND",
-          "category": [
-            "DEFAULT"
-          ],
+          "category": ["DEFAULT"],
           "data": [
             {
               "mimeType": "text/plain"
@@ -34,13 +30,10 @@
           ]
         }
       ],
-      "blockedPermissions": [
-        "android.permission.SYSTEM_ALERT_WINDOW",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
-      ]
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "plugins": [
-      "expo-router",
+      ["expo-router", { "sitemap": false }],
       "expo-localization",
       "expo-sqlite",
       [
@@ -48,7 +41,7 @@
         {
           "backgroundColor": "#0B090C",
           "image": "./assets/splash.png",
-          "imageWidth": 200
+          "imageWidth": 288
         }
       ],
       [

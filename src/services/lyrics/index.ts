@@ -3,16 +3,14 @@ import { eq } from 'drizzle-orm';
 import { useMemo } from 'react';
 
 import { db, prepareDatabase } from '@/db/client';
-import { downloadsWithoutLyrics } from '@/db/library';
-import { lyrics } from '@/db/schema';
+import { lyrics, matches } from '@/db/schema';
 import { queryClient } from '@/lib/queryClient';
 import { ProviderError, type Track } from '@/providers/types';
 import { selectTrack, usePlayer, type PlayerStore } from '@/store/player';
 
 import { findWords } from './find';
-import { parseLrc, type LyricLine, type RawLyrics } from './lrc';
-import { fetchLyrics } from './lrclib';
-import { fetchFromYouTube } from './youtube';
+import { linesOf, type LyricLine, type RawLyrics } from './lrc';
+import { LIBRARIES } from './libraries';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** Libraries of lyrics grow every day: if a song was not there, or had no timestamps, look again later. */
@@ -20,20 +18,33 @@ const LOOK_AGAIN_AFTER_MS = { nothing: DAY_MS, words: 7 * DAY_MS };
 /** Recordings whose lengths differ by less are the same one. */
 const SAME_LENGTH_MS = 1500;
 
+export const isSameLength = (a: number, b: number) => Math.abs(a - b) <= SAME_LENGTH_MS;
+
+/** The catalog is more exact about the recording that it knows. */
+const lengthOf = (track: Track, realMs: number) =>
+  realMs > 0 && !isSameLength(realMs, track.durationMs) ? realMs : track.durationMs;
+
 /**
  * How long the sound of a song really is. It may come from another service, and there the recording
  * can be longer or shorter than the catalog says. Then other timestamps are needed.
  */
 export function soundLength(track: Track, state: PlayerStore = usePlayer.getState()): number {
-  const real = selectTrack(state)?.id === track.id ? state.durationMs : 0;
-  return real > 0 && Math.abs(real - track.durationMs) > SAME_LENGTH_MS ? real : track.durationMs;
+  return lengthOf(track, selectTrack(state)?.id === track.id ? state.durationMs : 0);
 }
 
-async function loadLyrics(track: Track, soundMs: number, signal: AbortSignal): Promise<RawLyrics | null> {
+/** The same before the song plays: its recording may have been found already, or it has played once. */
+async function expectedLength(track: Track, savedMs: number | null | undefined): Promise<number> {
+  const [found] = await db.select().from(matches).where(eq(matches.trackId, track.id));
+  const recording = found && (JSON.parse(found.match) as Track);
+  return lengthOf(track, recording?.durationMs || savedMs || 0);
+}
+
+async function loadLyrics(track: Track, lengthMs: number, signal: AbortSignal): Promise<RawLyrics | null> {
   await prepareDatabase();
   const [saved] = await db.select().from(lyrics).where(eq(lyrics.trackId, track.id));
-  const isSameSound =
-    saved !== undefined && saved.soundMs !== null && Math.abs(saved.soundMs - soundMs) <= SAME_LENGTH_MS;
+  // The length from the catalog means that the player has not told another one, or not yet.
+  const soundMs = lengthMs === track.durationMs ? await expectedLength(track, saved?.soundMs) : lengthMs;
+  const isSameSound = saved !== undefined && saved.soundMs !== null && isSameLength(saved.soundMs, soundMs);
   const isKept = saved && (saved.synced !== null || saved.instrumental);
   const patience = saved?.plain ? LOOK_AGAIN_AFTER_MS.words : LOOK_AGAIN_AFTER_MS.nothing;
   if (isSameSound && (isKept || Date.now() - saved.checkedAt < patience)) {
@@ -41,7 +52,7 @@ async function loadLyrics(track: Track, soundMs: number, signal: AbortSignal): P
   }
   let found: RawLyrics | null;
   try {
-    found = await findWords({ ...track, durationMs: soundMs }, fetchLyrics, fetchFromYouTube, signal);
+    found = await findWords({ ...track, durationMs: soundMs }, LIBRARIES, signal);
   } catch (error) {
     if ((isKept || saved?.plain) && error instanceof ProviderError) return saved;
     throw error;
@@ -54,9 +65,11 @@ async function loadLyrics(track: Track, soundMs: number, signal: AbortSignal): P
     checkedAt: Date.now(),
     soundMs,
     shiftMs: 0,
+    isHeard: false,
   };
   await db.insert(lyrics).values(row).onConflictDoUpdate({ target: lyrics.trackId, set: row });
-  return row.synced || row.plain || row.instrumental ? row : null;
+  if (!row.synced && !row.plain && !row.instrumental) return null;
+  return { ...row, library: found?.library, others: found?.others };
 }
 
 export function lyricsQuery(track: Track | undefined, soundMs = track?.durationMs ?? 0) {
@@ -69,29 +82,12 @@ export function lyricsQuery(track: Track | undefined, soundMs = track?.durationM
   });
 }
 
-let isSaving = false;
-
-/** Finds the lyrics of downloaded songs, so that they too are there without internet. */
-export async function saveLyricsOfDownloads(): Promise<void> {
-  if (isSaving) return;
-  isSaving = true;
-  try {
-    const tried = new Set<string>();
-    const left = async () => (await downloadsWithoutLyrics()).filter(({ id }) => !tried.has(id));
-    // More songs may finish downloading meanwhile, hence the second look.
-    for (let songs = await left(); songs.length > 0; songs = await left()) {
-      for (const track of songs) {
-        tried.add(track.id);
-        // One at a time: LRCLIB is a free service.
-        await queryClient.fetchQuery(lyricsQuery(track));
-      }
-    }
-  } catch (error) {
-    if (!(error instanceof ProviderError)) throw error;
-    // No connection, or LRCLIB is down: the rest is left for the next start.
-  } finally {
-    isSaving = false;
-  }
+/** Changes the words wherever they are kept: they may have been asked for before the length was known. */
+export function changeWords(track: Track, change: (words: RawLyrics) => RawLyrics): void {
+  queryClient.setQueriesData<RawLyrics | null>(
+    { queryKey: ['lyrics', track.id] },
+    (words) => words && change(words),
+  );
 }
 
 export interface Lyrics {
@@ -109,12 +105,18 @@ export function useLyrics(track: Track | undefined) {
     () =>
       raw
         ? {
-            lines: raw.synced ? parseLrc(raw.synced) : [],
+            lines: linesOf(raw),
             plain: raw.plain,
             isInstrumental: raw.instrumental,
           }
         : null,
     [raw],
   );
-  return { lyrics: data, isLoading: query.isLoading, isError: query.isError, retry: query.refetch };
+  return {
+    lyrics: data,
+    shiftMs: raw?.shiftMs ?? 0,
+    isLoading: query.isLoading,
+    error: query.error,
+    retry: query.refetch,
+  };
 }

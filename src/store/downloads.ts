@@ -1,6 +1,7 @@
 import type { DownloadInfo } from 'holy-player';
 import { create } from 'zustand';
 
+import { wait } from '@/lib/wait';
 import type { Track } from '@/providers/types';
 
 import { readJson, writeJson } from './storage';
@@ -8,6 +9,7 @@ import { readJson, writeJson } from './storage';
 export type DownloadItem = Omit<DownloadInfo, 'id'>;
 
 const SAVED = 'downloads';
+const SAVE_AFTER_MS = 2000;
 
 /**
  * State of every download by track id. The last known state is saved: badges in lists
@@ -26,13 +28,27 @@ export function updateDownloads(changes: readonly DownloadInfo[]): void {
     else items[id] = info;
   }
   useDownloads.setState({ items });
-  if (isWorthSaving) writeJson(SAVED, items);
+  if (isWorthSaving) void saveSoon();
+}
+
+export function saveDownloads(): void {
+  writeJson(SAVED, useDownloads.getState().items);
+}
+
+let isSaving = false;
+
+/** There may be thousands of them, and every few seconds one more is finished. */
+async function saveSoon(): Promise<void> {
+  if (isSaving) return;
+  isSaving = true;
+  await wait(SAVE_AFTER_MS);
+  isSaving = false;
+  saveDownloads();
 }
 
 export function replaceDownloads(all: readonly DownloadInfo[]): void {
-  const items = Object.fromEntries(all.map(({ id, ...info }) => [id, info]));
-  useDownloads.setState({ items });
-  writeJson(SAVED, items);
+  useDownloads.setState({ items: Object.fromEntries(all.map(({ id, ...info }) => [id, info])) });
+  saveDownloads();
 }
 
 /** The cover kept next to a downloaded song, for the time without the internet. */
@@ -43,6 +59,10 @@ export function useSavedCover(trackId: string | undefined): string | null | unde
 export function useDownloadStatus(trackId: string): DownloadInfo['status'] | undefined {
   return useDownloads((state) => state.items[trackId]?.status);
 }
+
+/** Whether a song plays without a connection. */
+export const isAtHand = ({ id, source }: Pick<Track, 'id' | 'source'>): boolean =>
+  source === 'local' || useDownloads.getState().items[id]?.status === 'done';
 
 /** What a download button shows. */
 export function stageOf(item: DownloadItem | undefined): 'none' | 'coming' | 'done' {

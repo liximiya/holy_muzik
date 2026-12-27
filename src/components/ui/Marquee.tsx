@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
   scrollTo,
@@ -18,12 +18,19 @@ import { motion } from '@/theme';
 const PACE = 26;
 /** The text fades out in the margin to the left of it, so at rest its first letter is clear. */
 const MARGIN = 18;
+const FADE = 28;
+
+interface Props {
+  children: ReactNode;
+  isActive: boolean;
+  style?: StyleProp<ViewStyle>;
+}
 
 /**
  * One line of text that may be longer than its place. It passes by once, so that it can be
  * read to the end, and may be pulled with a finger. Nothing moves when everything fits.
  */
-export function Marquee({ children, isActive }: { children: ReactNode; isActive: boolean }) {
+export function Marquee({ children, isActive, style }: Props) {
   const scroll = useAnimatedRef<Animated.ScrollView>();
   const shift = useSharedValue(0);
   const isStill = useReducedMotion();
@@ -52,9 +59,9 @@ export function Marquee({ children, isActive }: { children: ReactNode; isActive:
       horizontal
       showsHorizontalScrollIndicator={false}
       overScrollMode="never"
-      fadingEdgeLength={{ start: MARGIN, end: hidden > 0 ? 28 : 0 }}
-      style={styles.line}
-      contentContainerStyle={styles.text}
+      fadingEdgeLength={{ start: MARGIN, end: hidden > 0 ? FADE : 0 }}
+      style={[styles.line, style]}
+      contentContainerStyle={[styles.text, hidden > 0 && styles.long]}
       scrollEnabled={hidden > 0}
       onLayout={({ nativeEvent }) => setPlace(nativeEvent.layout.width)}
       onContentSizeChange={setLine}
@@ -68,4 +75,6 @@ export function Marquee({ children, isActive }: { children: ReactNode; isActive:
 const styles = StyleSheet.create({
   line: { flexGrow: 0, marginLeft: -MARGIN },
   text: { paddingLeft: MARGIN },
+  // The last letter comes out of the fading edge.
+  long: { paddingRight: FADE },
 });

@@ -78,7 +78,12 @@ export function Pivots<T extends string>({ items, value, onChange }: Props<T>) {
 const styles = StyleSheet.create({
   strip: { flexGrow: 0 },
   content: { paddingHorizontal: GUTTER - 6 },
-  item: { minHeight: size.touch, justifyContent: 'center', paddingHorizontal: 16 },
+  item: {
+    minHeight: size.touch,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: size.touch / 2,
+  },
   drop: { position: 'absolute', left: 0, top: (size.touch - HEIGHT) / 2, height: HEIGHT },
 });
 

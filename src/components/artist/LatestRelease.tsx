@@ -32,7 +32,7 @@ export function LatestRelease({ release }: { release: Release }) {
         onPress={() => openCollection(release, router)}
         style={styles.row}
       >
-        <Cover url={release.artworkUrl} size={COVER} radius={radius.tile} />
+        <Cover url={release.artworkUrl ?? null} size={COVER} radius={radius.tile} />
         <View style={styles.names}>
           <Text variant="title" numberOfLines={2}>
             {release.title}

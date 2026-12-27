@@ -5,11 +5,13 @@ package io.github.liximiya.holyplayer
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.view.View
 import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -17,6 +19,8 @@ import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.uimanager.UIManagerHelper
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -69,17 +73,23 @@ class HolyPlayerModule : Module(), Engine.Listener {
   /** Player commands run strictly one after another, in the order they were called. */
   private val commands = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
   private val disk = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+  private val ear = CoroutineScope(SupervisorJob() + Ear.thread)
   private val smoothness = Smoothness { sendEvent("onHeavy") }
 
   private fun <T> onMain(block: Engine.() -> T): T =
     runBlocking(Dispatchers.Main) { Engine.get(context).block() }
+
+  private fun withView(tag: Int, work: (View) -> Unit) {
+    val react = appContext.reactContext as? ReactContext ?: return
+    main.post { UIManagerHelper.getUIManagerForReactTag(react, tag)?.resolveView(tag)?.let(work) }
+  }
 
   override fun definition() = ModuleDefinition {
     Name("HolyPlayer")
 
     Events(
       "onState", "onResolve", "onTrackFailed", "onLike", "onRepeat", "onVolume", "onDownloads", "onSharedText",
-      "onUpdate", "onHeavy",
+      "onUpdate", "onHeavy", "onInternet",
     )
 
     View(HaloView::class) {
@@ -156,6 +166,42 @@ class HolyPlayerModule : Module(), Engine.Listener {
       OnViewDidUpdateProps { view: BarsView -> view.update() }
     }
 
+    View(AppearView::class) {
+      Name("HolyAppear")
+      Prop("fromX") { view: AppearView, value: Float -> view.fromX = value }
+      Prop("fromY") { view: AppearView, value: Float -> view.fromY = value }
+      Prop("duration") { view: AppearView, value: Int -> view.duration = value }
+      Prop("delay") { view: AppearView, value: Int -> view.delay = value }
+    }
+
+    View(SignView::class) {
+      Name("HolySign")
+      Prop("parts") { view: SignView, value: String -> view.parts = value }
+      Prop("tint") { view: SignView, value: Int -> view.tint = value }
+      Prop("thickness") { view: SignView, value: Float -> view.thickness = value }
+      Prop("isFilled") { view: SignView, value: Boolean -> view.isFilled = value }
+      OnViewDidUpdateProps { view: SignView -> view.invalidate() }
+    }
+
+    View(CoverView::class) {
+      Name("HolyCover")
+      Prop("source") { view: CoverView, value: String? -> view.source = value }
+      Prop("spare") { view: CoverView, value: String? -> view.spare = value }
+      Prop("preview") { view: CoverView, value: String? -> view.preview = value }
+      Prop("sign") { view: CoverView, value: String? -> view.sign = value.orEmpty() }
+      Prop("corner") { view: CoverView, value: Float -> view.corner = value }
+      OnViewDidUpdateProps { view: CoverView -> view.update() }
+      OnViewDestroys { view: CoverView -> view.release() }
+    }
+
+    View(PictureView::class) {
+      Name("HolyPicture")
+      Prop("source") { view: PictureView, value: String? -> view.source = value }
+      Prop("surface") { view: PictureView, value: Int -> view.surface = value }
+      OnViewDidUpdateProps { view: PictureView -> view.update() }
+      OnViewDestroys { view: PictureView -> view.release() }
+    }
+
     View(CurtainView::class) {
       Name("HolyCurtain")
       Prop("whole") { view: CurtainView, value: Float -> view.whole = value }
@@ -172,6 +218,7 @@ class HolyPlayerModule : Module(), Engine.Listener {
       Name("HolyMelt")
       Prop("fromTop") { view: MeltView, value: Float -> view.fromTop = value }
       Prop("fromBottom") { view: MeltView, value: Float -> view.fromBottom = value }
+      Prop("fromLeft") { view: MeltView, value: Float -> view.fromLeft = value }
       OnViewDidUpdateProps { view: MeltView -> view.update() }
     }
 
@@ -195,11 +242,13 @@ class HolyPlayerModule : Module(), Engine.Listener {
     View(ZoneView::class) {
       Name("HolyZone")
       Prop("isShut") { view: ZoneView, value: Boolean -> view.isShut = value }
+      Prop("isAside") { view: ZoneView, value: Boolean -> view.isAside = value }
     }
 
     View(ArrowsView::class) {
       Name("HolyArrows")
-      Events("onStep")
+      Events("onStep", "onTake")
+      Prop("isCarried") { view: ArrowsView, value: Boolean -> view.isCarried = value }
     }
 
     View(WebPageView::class) {
@@ -214,7 +263,17 @@ class HolyPlayerModule : Module(), Engine.Listener {
         .runOnQueue(Queues.MAIN)
     }
 
-    OnActivityEntersForeground { appContext.currentActivity?.let(FocusLight::attach) }
+    OnActivityEntersForeground {
+      appContext.currentActivity?.let(FocusLight::attach)
+      Widgets.isCovered = true
+      UpdateAnswer.takeBack(context)
+    }
+
+    OnActivityEntersBackground {
+      Widgets.isCovered = false
+      WidgetPainter.wake()
+      Engine.peek()?.refreshWidgets()
+    }
 
     OnCreate {
       Engine.listener = this@HolyPlayerModule
@@ -226,6 +285,13 @@ class HolyPlayerModule : Module(), Engine.Listener {
       }
     }
 
+    /** The app is drawn. Returns false if there is no intro, and the splash screen must go by itself. */
+    Function("leaveIntro") { Intro.leave() }
+    Function("setIntro") { isWanted: Boolean -> Intro.setWanted(context, isWanted) }
+
+    Function("sink") { tag: Int, scale: Float -> withView(tag) { Press.sink(it, scale) } }
+    Function("rise") { tag: Int -> withView(tag, Press::rise) }
+
     /** Tells with `onHeavy` when the phone does not keep up with what is drawn. */
     Function("watchSmoothness") { isWanted: Boolean ->
       main.post { if (isWanted) smoothness.watch(appContext.currentActivity) else smoothness.stop() }
@@ -235,15 +301,31 @@ class HolyPlayerModule : Module(), Engine.Listener {
     OnDestroy {
       main.post(smoothness::stop)
       StreamResolver.detach()
+      Likes.detach()
       if (Engine.listener === this@HolyPlayerModule) Engine.listener = null
+      forgetInternet()
       main.post { Engine.peek()?.offline?.manager?.removeListener(downloadListener) }
       main.removeCallbacks(downloadTick)
+      main.removeCallbacks(tellDownloads)
       commands.cancel()
       disk.cancel()
+      ear.cancel()
     }
 
     OnStartObserving("onResolve") { StreamResolver.attach { sendEvent("onResolve", it) } }
     OnStopObserving("onResolve") { StreamResolver.detach() }
+
+    OnStartObserving("onLike") {
+      Likes.attach(context) { trackId, isLiked ->
+        sendEvent("onLike", mapOf("trackId" to trackId, "isLiked" to isLiked))
+      }
+    }
+    OnStopObserving("onLike") { Likes.detach() }
+
+    OnStartObserving("onInternet") {
+      if (internet == null) internet = InternetWatch(context) { sendEvent("onInternet") }.also(InternetWatch::start)
+    }
+    OnStopObserving("onInternet") { forgetInternet() }
 
     // region Links shared from other apps
 
@@ -257,14 +339,21 @@ class HolyPlayerModule : Module(), Engine.Listener {
     // region New versions
 
     Function("mayInstallUpdates") { Updates.mayInstall(context) }
-    Function("askToInstallUpdates") { Updates.askPermission(context) }
 
     AsyncFunction("downloadUpdate") { url: String, sha256: String? ->
       Updates.download(context, url, sha256) { sendEvent("onUpdate", mapOf("part" to it)) }
     }.runOnQueue(disk)
 
     Function("cancelUpdate") { Updates.cancel() }
-    AsyncFunction("installUpdate") { path: String -> Updates.install(context, path) }.runOnQueue(disk)
+    AsyncFunction("installUpdate") { path: String, promise: Promise ->
+      Updates.install(context, path) { status ->
+        when (status) {
+          PackageInstaller.STATUS_SUCCESS -> promise.resolve(true)
+          PackageInstaller.STATUS_FAILURE_ABORTED -> promise.resolve(false)
+          else -> promise.reject("update", "Android has not installed it: $status", null)
+        }
+      }
+    }.runOnQueue(disk)
 
     // endregion
 
@@ -276,11 +365,12 @@ class HolyPlayerModule : Module(), Engine.Listener {
       Pictures.pick(activity, promise)
     }.runOnQueue(Queues.MAIN)
 
-    OnActivityResult { _, result ->
+    OnActivityResult { activity, result ->
       val later = { work: () -> Unit -> disk.launch { work() }; Unit }
       when (result.requestCode) {
         Pictures.REQUEST -> Pictures.picked(context, result.resultCode, result.data, later)
         Documents.REQUEST -> Documents.picked(context, result.resultCode, result.data, later)
+        DeviceMusic.REQUEST -> later { DeviceMusic.answered(activity, result.resultCode) }
       }
     }
 
@@ -330,7 +420,13 @@ class HolyPlayerModule : Module(), Engine.Listener {
       onMain { setSleepTimer(delayMs.toLong(), atEndOfTrack) }
     }.runOnQueue(commands)
 
-    AsyncFunction("setLiked") { liked: Boolean -> onMain { setLiked(liked) } }.runOnQueue(commands)
+    AsyncFunction("describe") { track: String ->
+      onMain { parseTracks(track).forEach(::describe) }
+    }.runOnQueue(commands)
+
+    AsyncFunction("setLiked") { trackId: String, liked: Boolean ->
+      onMain { setLiked(trackId, liked) }
+    }.runOnQueue(commands)
     AsyncFunction("setCover") { trackId: String, url: String -> onMain { setCover(trackId, url) } }.runOnQueue(commands)
 
     AsyncFunction("setLyrics") { trackId: String, lines: String ->
@@ -376,16 +472,25 @@ class HolyPlayerModule : Module(), Engine.Listener {
       onMain {
         watchDownloads()
         requests.forEach(offline.manager::addDownload)
-        DownloadService.start(context, OfflineService::class.java)
       }
+      main.post { resumeDownloads() }
     }.runOnQueue(commands)
 
-    AsyncFunction("removeDownloads") { ids: List<String> ->
+    AsyncFunction("cancelDownloads") { ids: List<String> ->
       onMain {
         watchDownloads()
         ids.forEach(offline.manager::removeDownload)
       }
     }.runOnQueue(commands)
+
+    AsyncFunction("deleteDownloads") { ids: List<String> ->
+      val offline = onMain {
+        watchDownloads()
+        offline
+      }
+      val busy = offline.delete(ids)
+      if (busy.isNotEmpty()) onMain { busy.forEach(offline.manager::removeDownload) }
+    }.runOnQueue(disk)
 
     AsyncFunction("getDownloads") {
       val (offline, active) = onMain {
@@ -406,7 +511,20 @@ class HolyPlayerModule : Module(), Engine.Listener {
 
     AsyncFunction("analyseArtwork") { url: String -> Artwork.analyse(context, url) }.runOnQueue(disk)
 
+    AsyncFunction("hearLines") { trackId: String ->
+      // The engine belongs to the main thread, but the disk must not be read there.
+      onMain { sources }.soundOf(trackId)?.let { sound ->
+        Ear.hear(context, sound)?.let { mapOf("lines" to it, "isWhole" to sound.isWhole) }
+      }
+    }.runOnQueue(ear)
+
     AsyncFunction("getDeviceMusic") { DeviceMusic.list(context) }.runOnQueue(disk)
+
+    AsyncFunction("deleteDeviceMusic") { ids: List<String>, promise: Promise ->
+      val activity = appContext.currentActivity
+        ?: return@AsyncFunction promise.reject("no-screen", "The app is not on the screen", null)
+      DeviceMusic.delete(activity, ids.map(String::toLong), promise)
+    }.runOnQueue(disk)
 
     Function("pinWidget") { kind: String -> Widgets.pin(context, kind) }
 
@@ -415,6 +533,15 @@ class HolyPlayerModule : Module(), Engine.Listener {
     }
 
     Function("httpCancel") { id: Int -> NativeHttp.cancel(id) }
+
+    AsyncFunction("wait") { ms: Double, promise: Promise ->
+      main.postDelayed({ promise.resolve(null) }, ms.toLong())
+      Unit
+    }
+
+    Function("isOnline") { context.isOnline() }
+
+    Function("hasInternet") { context.hasInternet() }
 
     Function("getDevice") {
       val memory = ActivityManager.MemoryInfo()
@@ -441,22 +568,33 @@ class HolyPlayerModule : Module(), Engine.Listener {
   override fun onTrackFailed(trackId: String, code: String, message: String) =
     sendEvent("onTrackFailed", mapOf("trackId" to trackId, "code" to code, "message" to message))
 
-  override fun onLike() = sendEvent("onLike", emptyMap())
-
   override fun onRepeat(mode: String) = sendEvent("onRepeat", mapOf("mode" to mode))
 
   override fun onVolume(volume: Double) = sendEvent("onVolume", mapOf("volume" to volume))
 
   private val downloadListener = object : DownloadManager.Listener {
     override fun onDownloadChanged(manager: DownloadManager, download: Download, finalException: Exception?) {
-      sendDownloads(listOf(download))
+      val offline = Engine.peek()?.offline ?: return
+      noteDownload(download.request.id, offline.describe(download))
       main.removeCallbacks(downloadTick)
       main.post(downloadTick)
     }
 
-    override fun onDownloadRemoved(manager: DownloadManager, download: Download) {
-      sendEvent("onDownloads", mapOf("items" to listOf(mapOf("id" to download.request.id, "status" to "removed"))))
-    }
+    override fun onDownloadRemoved(manager: DownloadManager, download: Download) =
+      noteDownload(download.request.id, mapOf("id" to download.request.id, "status" to "removed"))
+  }
+
+  /** News that the screens have not heard yet. Thousands of songs may be added at one go. */
+  private val downloadNews = LinkedHashMap<String, Map<String, Any?>>()
+
+  private val tellDownloads = Runnable {
+    sendEvent("onDownloads", mapOf("items" to downloadNews.values.toList()))
+    downloadNews.clear()
+  }
+
+  private fun noteDownload(id: String, news: Map<String, Any?>) {
+    if (downloadNews.isEmpty()) main.postDelayed(tellDownloads, 50)
+    downloadNews[id] = news
   }
 
   /** Progress has no event of its own; it is read once a second, only while something is loading. */
@@ -484,18 +622,25 @@ class HolyPlayerModule : Module(), Engine.Listener {
     sendEvent("onDownloads", mapOf("items" to downloads.map(offline::describe)))
   }
 
+  private var internet: InternetWatch? = null
+
+  private fun forgetInternet() {
+    internet?.stop()
+    internet = null
+  }
+
   /** Each text is taken once: turning the screen must not open the same link again. */
   private fun takeSharedText(intent: Intent): String? {
     if (intent.action != Intent.ACTION_SEND) return null
     return intent.getStringExtra(Intent.EXTRA_TEXT)?.also { intent.removeExtra(Intent.EXTRA_TEXT) }
   }
 
-  /** Continues what was interrupted when the app was closed. */
+  /** Keeps the app alive while something is loading. */
   private fun resumeDownloads() {
     try {
       DownloadService.start(context, OfflineService::class.java)
     } catch (_: IllegalStateException) {
-      // Not allowed from the background; will continue when the app is opened.
+      // Not allowed from the background, unless it is running already.
     }
   }
 

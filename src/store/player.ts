@@ -14,6 +14,8 @@ export interface PlayerStore {
   queueTitle: string | null;
   /** Endless music to the user's taste: it has no end and nobody has chosen its songs. */
   isStream: boolean;
+  /** A list the app has put together: what is heard there says less about the user than their own choice. */
+  isOffered: boolean;
   /** Tracks from this position on were added by the app, not by the user. */
   similarFrom: number | null;
   repeat: RepeatMode;
@@ -37,6 +39,7 @@ export const usePlayer = create<PlayerStore>()(() => ({
   originalQueue: null,
   queueTitle: null,
   isStream: false,
+  isOffered: false,
   similarFrom: null,
   repeat: 'off',
   isPlaying: false,

@@ -51,15 +51,18 @@ async function find(
   signal: AbortSignal,
 ): Promise<Track | null> {
   const query = `${entry.artist} ${entry.title}`.trim();
+  let other: Track | undefined;
   for (const source of order) {
     if (!isSourceEnabled(source) || signal.aborted) continue;
     try {
       const tracks = await providerOf(source).searchTracks(query, { limit: 10, signal });
       const best = entry.artist ? bestMatches(entry, tracks)[0]?.track : tracks[0];
       if (best) return best;
+      other ??= bestMatches({ ...entry, durationMs: 0 }, tracks)[0]?.track;
     } catch {
       // The next service may answer.
     }
   }
-  return null;
+  // The file may have held another edit of the song.
+  return other ?? null;
 }

@@ -20,9 +20,11 @@ const at = (change: Partial<Moment>): Moment => ({
   queue,
   index: 0,
   isPlaying: false,
+  wantsToPlay: true,
   timestamp: 0,
   status: 'ready',
   isStream: false,
+  isOffered: false,
   similarFrom: null,
   ...change,
 });
@@ -95,18 +97,35 @@ describe('listening counter', () => {
   it('tells songs offered by the app from those the user has chosen', () => {
     const stream = at({ isStream: true, isPlaying: true, timestamp: 1_000 });
     expect(count(at({ isStream: true, index: 1, timestamp: 61_000 }), stream)?.kind).toBe('offered');
+    const mix = at({ isOffered: true, isPlaying: true, timestamp: 1_000 });
+    expect(count(at({ isOffered: true, index: 1, timestamp: 61_000 }), mix)?.kind).toBe('offered');
     const own = at({ similarFrom: 1, isPlaying: true, timestamp: 1_000 });
     expect(count(at({ similarFrom: 1, index: 1, timestamp: 61_000 }), own)?.kind).toBe('chosen');
     const similar = at({ similarFrom: 1, index: 1, isPlaying: true, timestamp: 1_000 });
     expect(count(at({ similarFrom: 1, index: 2, timestamp: 61_000 }), similar)?.kind).toBe('offered');
   });
 
-  it('notices that an offered song was switched off', () => {
+  it('notices that an offered song was passed over', () => {
     const playing = at({ isStream: true, isPlaying: true, timestamp: 1_000 });
-    const skipped = count(at({ isStream: true, index: 1, timestamp: 9_000 }), playing);
-    expect(skipped).toEqual({ track: queue[0], heardMs: 8_000, kind: 'skipped' });
-    // Turned over at once: not a judgement, perhaps it could not even be played.
-    const second = at({ isStream: true, index: 1, isPlaying: true, timestamp: 9_000 });
-    expect(count(at({ isStream: true, index: 2, timestamp: 9_800 }), second)).toBeNull();
+    const second = at({ isStream: true, index: 1, timestamp: 9_000 });
+    expect(count(second, playing)).toEqual({ track: queue[0], heardMs: 8_000, kind: 'skipped' });
+    // Its name was enough: the song has not even begun to sound.
+    const third = at({ isStream: true, index: 2, timestamp: 11_000 });
+    expect(count(third, second)).toEqual({ track: queue[1], heardMs: 0, kind: 'skipped' });
+  });
+
+  it('does not take other things for a judgement', () => {
+    const stream = (change: Partial<Moment>) => at({ isStream: true, isPlaying: true, ...change });
+    const second = stream({ index: 1, timestamp: 9_000 });
+    count(second, stream({ timestamp: 1_000 }));
+    // Several songs turned over in a row.
+    expect(count(stream({ index: 2, timestamp: 9_800 }), second)).toBeNull();
+    // One song back.
+    expect(count(stream({ index: 1, timestamp: 19_000 }), stream({ index: 2 }))).toBeNull();
+    // Another list.
+    expect(count(stream({ queue: [track(9)], index: 2, timestamp: 29_000 }), second)).toBeNull();
+    // The next song during a pause.
+    const paused = stream({ index: 1, isPlaying: false, wantsToPlay: false, timestamp: 40_000 });
+    expect(count(stream({ index: 2, timestamp: 50_000 }), paused)).toBeNull();
   });
 });

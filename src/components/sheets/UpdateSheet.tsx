@@ -1,4 +1,3 @@
-import * as Linking from 'expo-linking';
 import HolyPlayer from 'holy-player';
 import { StyleSheet, View } from 'react-native';
 
@@ -6,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
 import { useLanguage, useT } from '@/i18n';
 import { formatBytes } from '@/lib/format';
+import { openLink } from '@/lib/openLink';
 import type { Release } from '@/services/release';
 import { cancelUpdate, skipUpdate, startUpdate, useProgress } from '@/services/updates';
 import { closeSheet } from '@/store/sheet';
@@ -67,7 +67,7 @@ export function UpdateSheet({ release }: { release: Release }) {
           onPress={() => {
             // There is no build for this phone: the page of the release shows what there is.
             if (release.file) void startUpdate(release);
-            else void Linking.openURL(release.page);
+            else openLink(release.page);
           }}
           style={styles.answer}
         />

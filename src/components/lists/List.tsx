@@ -7,12 +7,13 @@ import { useEffect, useRef, type Ref } from 'react';
  */
 const NOTHING_HELD = { disabled: true };
 
+type Props<Item> = FlashListProps<Item> & { ref?: Ref<FlashListRef<Item>> };
+
 /** Every long list of the app. */
-export function List<Item>(props: FlashListProps<Item> & { ref?: Ref<FlashListRef<Item>> }) {
+export function List<Item>(props: Props<Item>) {
   return (
     <FlashList
       showsVerticalScrollIndicator={false}
-      showsHorizontalScrollIndicator={false}
       maintainVisibleContentPosition={NOTHING_HELD}
       {...props}
     />

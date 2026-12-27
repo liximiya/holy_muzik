@@ -1,14 +1,15 @@
 import { RevealView } from 'holy-player';
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
 
 import { Aura } from '@/components/ui/Aura';
 import type { Track } from '@/providers/types';
 import { device } from '@/lib/device';
+import { whenFree } from '@/lib/whenFree';
 import { useLook } from '@/services/player/look';
 import { useCurrentTrack, usePlayer } from '@/store/player';
-import { closePlayer, openness, setPlayerPage, usePlayerView } from '@/store/playerView';
+import { closePlayer, openness, setPlayerPage, settlePage, usePlayerView } from '@/store/playerView';
 import { color, radius } from '@/theme';
 
 import { CoverDeck } from './CoverDeck';
@@ -17,7 +18,7 @@ import { usePlayerLayout } from './layout';
 import { PlayerHalo } from './PlayerHalo';
 import { PortraitPlayer } from './PortraitPlayer';
 
-/** The full player is built a moment after the song appears in the dock, when the phone is free again. */
+/** The full player is built when the song has appeared in the dock and the phone is free again. */
 const BUILD_AFTER_MS = 900;
 
 /** `RevealView` is fully open when its first child has gone this far. */
@@ -42,9 +43,14 @@ function Player({ track }: { track: Track }) {
   const [isBuilt, setBuilt] = useState(isVisible);
   if (isVisible && !isBuilt) setBuilt(true);
   useEffect(() => {
-    const timer = setTimeout(() => setBuilt(true), BUILD_AFTER_MS);
+    const build = () => startTransition(() => setBuilt(true));
+    const timer = setTimeout(() => whenFree(build), BUILD_AFTER_MS);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (!isLandscape) settlePage();
+  }, [isLandscape]);
 
   useEffect(() => {
     if (!isVisible) return;

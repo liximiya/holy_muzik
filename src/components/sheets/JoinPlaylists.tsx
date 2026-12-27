@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/Button';
 import { MenuItem } from '@/components/ui/MenuItem';
 import { SwitchRow } from '@/components/ui/SettingRow';
 import { Text } from '@/components/ui/Text';
-import { allPlaylists, playlistById } from '@/db/library';
+import { playlistById } from '@/db/library';
 import { errorKey, useT } from '@/i18n';
 import { showToast } from '@/lib/toast';
+import { playlistsQuery } from '@/services/home';
 import { joinPlaylists, missingIn } from '@/services/playlists';
 import { closeSheet, openSheet } from '@/store/sheet';
 
@@ -17,7 +18,7 @@ import { sheetStyles } from './styles';
 /** The first step: whose songs this playlist will get. */
 export function ChooseOther({ playlistId, title }: { playlistId: number; title: string }) {
   const t = useT();
-  const { data = [] } = useQuery({ queryKey: ['library', 'playlists'], queryFn: allPlaylists });
+  const { data = [] } = useQuery(playlistsQuery);
   return (
     <>
       <Text variant="title" numberOfLines={2} style={sheetStyles.title}>

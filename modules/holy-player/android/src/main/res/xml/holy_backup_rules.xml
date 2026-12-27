@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For Android 12 and later; `holy_backup_content.xml` is the same for the versions before it. -->
+<data-extraction-rules>
+  <cloud-backup>
+    <include domain="file" path="SQLite/" />
+    <include domain="file" path="mmkv/" />
+    <include domain="file" path="pictures/" />
+    <include domain="file" path="queue.json" />
+    <include domain="sharedpref" path="holy_likes.xml" />
+    <include domain="sharedpref" path="holy_look.xml" />
+    <include domain="sharedpref" path="holy_player.xml" />
+  </cloud-backup>
+  <device-transfer>
+    <include domain="file" path="SQLite/" />
+    <include domain="file" path="mmkv/" />
+    <include domain="file" path="pictures/" />
+    <include domain="file" path="queue.json" />
+    <include domain="sharedpref" path="holy_likes.xml" />
+    <include domain="sharedpref" path="holy_look.xml" />
+    <include domain="sharedpref" path="holy_player.xml" />
+  </device-transfer>
+</data-extraction-rules>

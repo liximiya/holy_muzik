@@ -1,11 +1,12 @@
 import { memo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture, useSimultaneousGestures } from 'react-native-gesture-handler';
-import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { PlayButton } from '@/components/player/Transport';
 import { useDrag } from '@/components/player/useDrag';
+import { Appear } from '@/components/ui/Appear';
 import { IconButton } from '@/components/ui/IconButton';
 import { Next } from '@/components/ui/icons';
 import { Text } from '@/components/ui/Text';
@@ -84,7 +85,7 @@ export const MiniPlayer = memo(function MiniPlayer({ track, width, travel }: Pro
         <Level length={width} />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${t('player.open')}: ${track.title}, ${track.artist}`}
+          accessibilityLabel={`${t('player.open')}: ${track.title}, ${artistName(track, t)}`}
           onPress={() => openPlayer()}
           style={styles.info}
         >
@@ -92,14 +93,14 @@ export const MiniPlayer = memo(function MiniPlayer({ track, width, travel }: Pro
             <TrackCover track={track} size={size.miniCover} radius={MINI_COVER_RADIUS} />
           </Animated.View>
           <Animated.View style={[styles.names, names]}>
-            <Animated.View key={track.id} entering={FadeIn.duration(260)}>
+            <Appear key={track.id}>
               <Text variant="label" numberOfLines={1}>
                 {track.title}
               </Text>
               <Text variant="caption" tone="secondary" numberOfLines={1}>
                 {isOffline ? t('player.offline') : artistName(track, t)}
               </Text>
-            </Animated.View>
+            </Appear>
           </Animated.View>
         </Pressable>
         <PlayButton iconSize={28} boxSize={size.touch} />

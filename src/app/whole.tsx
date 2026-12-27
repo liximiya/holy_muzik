@@ -5,10 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Gathering } from '@/components/import/Gathering';
 import { SpotifyPage } from '@/components/import/SpotifyPage';
-import { TopBar } from '@/components/lists/TrackListScreen';
 import { Failure } from '@/components/ui/Failure';
 import { Glass } from '@/components/ui/Glass';
 import { Screen } from '@/components/ui/Screen';
+import { TopBar } from '@/components/ui/TopBar';
 import { useT } from '@/i18n';
 import { ProviderError } from '@/providers/types';
 import { saveWhole } from '@/services/import/favourites';
@@ -46,7 +46,7 @@ export default function WholePlaylistScreen() {
   const failure =
     error ?? (reading?.isStuck ? new ProviderError('http', 'spotify', 'No list on the page') : null);
   return (
-    <Screen melt={0} over={<TopBar title={title} isSolid />}>
+    <Screen melt={0} over={<TopBar title={title} />}>
       <View
         style={[styles.content, { paddingTop: insets.top + 64, paddingBottom: Math.max(insets.bottom, 14) }]}
       >

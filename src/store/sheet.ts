@@ -1,3 +1,4 @@
+import { Keyboard } from 'react-native';
 import { create } from 'zustand';
 
 import type { Track } from '@/providers/types';
@@ -14,6 +15,10 @@ export interface Question {
 export type SheetContent =
   /** `onChoose` begins the choice of several songs with this one. */
   | { kind: 'track'; track: Track; playlistId?: number; onChoose?: () => void }
+  /** Several sing together: whose page to open. */
+  | { kind: 'artists'; track: Track }
+  | { kind: 'refuse'; track: Track }
+  | { kind: 'removePhoneSongs'; tracks: readonly Track[] }
   | { kind: 'choosePlaylist'; tracks: readonly Track[] }
   | { kind: 'playlistName'; playlistId?: number; title?: string; tracks?: readonly Track[] }
   | { kind: 'playlist'; playlistId: number; title: string }
@@ -21,6 +26,7 @@ export type SheetContent =
   | { kind: 'join'; playlistId: number; title: string }
   | { kind: 'joinWith'; playlistId: number; title: string; other: { id: number; title: string } }
   | { kind: 'sleep' }
+  | { kind: 'moveWords' }
   | { kind: 'update'; release: Release }
   | ({ kind: 'question' } & Question);
 
@@ -33,6 +39,8 @@ interface SheetState {
 export const useSheet = create<SheetState>()(() => ({ content: null, isClosing: false }));
 
 export function openSheet(content: SheetContent): void {
+  // Something was being typed under it. A sheet with a field of its own asks for the keyboard again.
+  Keyboard.dismiss();
   useSheet.setState({ content, isClosing: false });
 }
 

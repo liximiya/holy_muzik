@@ -53,45 +53,88 @@ const CYRILLIC: Record<string, string> = {
   һ: 'h',
 };
 
+/** What becomes of a character: other letters, a space between two words, or nothing. */
+function spell(char: string): string {
+  const code = char.charCodeAt(0);
+  const isAccent = code >= 0x300 && code <= 0x36f;
+  if (isAccent || /['’`"“”«»]/.test(char)) return '';
+  const letters = CYRILLIC[char] ?? char;
+  return letters === '' || /[\p{L}\p{N}]/u.test(letters) ? letters : ' ';
+}
+
+/** There are few different characters, so each is looked at only once. */
+const spelling = new Map<string, string>();
+
 export function normalize(text: string): string {
   let out = '';
-  for (const char of text.normalize('NFKD').toLowerCase()) {
-    const code = char.charCodeAt(0);
-    if (code >= 0x300 && code <= 0x36f) continue; // combining accents
-    out += CYRILLIC[char] ?? char;
+  let isGap = false;
+  for (const char of text.normalize('NFKD').toLowerCase().replace(/&/g, ' and ')) {
+    let letters = spelling.get(char);
+    if (letters === undefined) {
+      letters = spell(char);
+      spelling.set(char, letters);
+    }
+    if (letters === ' ') {
+      isGap = out !== '';
+    } else if (letters) {
+      out += isGap ? ` ${letters}` : letters;
+      isGap = false;
+    }
   }
-  return out
-    .replace(/['’`´"“”«»]/g, '')
-    .replace(/&/g, ' and ')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+  return out;
+}
+
+const MANY = 3000;
+
+/**
+ * The same names are compared again and again: in a list, in a queue, in the whole library. Those
+ * that nobody has asked about for a long time are forgotten.
+ */
+function remembering<T>(work: (text: string) => T): (text: string) => T {
+  let recent = new Map<string, T>();
+  let older = recent;
+  return (text) => {
+    const known = recent.get(text);
+    if (known !== undefined) return known;
+    const answer = older.get(text) ?? work(text);
+    if (recent.size >= MANY) {
+      older = recent;
+      recent = new Map();
+    }
+    recent.set(text, answer);
+    return answer;
+  };
 }
 
 /** Recordings that share a title but are different: a remix must not replace the original. */
 const VERSIONS: [string, RegExp][] = [
   ['live', /\b(live|koncert\w*|laiv|na bis)\b/],
   ['remix', /\b(remix\w*|remiks\w*|rmx|bootleg|mashup|flip|vip mix|club mix|dance mix)\b/],
-  ['cover', /\b(cover|kaver\w*|tribute|in the style of|originally performed)\b/],
+  [
+    'cover',
+    /\b(cover|kaver\w*|tribute|in the style of|originally performed|made famous|version of|rendition\w*|music box|8 bit|chiptune)\b/,
+  ],
   ['karaoke', /\b(karaoke|instrumental\w*|minus|minusovka|backing track)\b/],
-  ['slowed', /\b(slowed|zamedlen\w*|reverb)\b/],
-  ['sped', /\b(sped up|speed up|spedup|nightcore|uskoren\w*)\b/],
+  ['slowed', /\b(slowed|slow version|slowverb|daycore|zamedlen\w*|reverb\w*)\b/],
+  ['sped', /\b(sped ?up+|speed(ed)? ?up+|speed version|nightcore|uskoren\w*)\b/],
   ['acoustic', /\b(acoustic|akustik\w*|akusticheskaya|unplugged)\b/],
+  ['piano', /\b(piano version|orchestral version|symphonic version|string quartet)\b/],
   ['demo', /\b(demo)\b/],
   ['8d', /\b(8d)\b/],
 ];
 
 const VERSION_WORDS = new RegExp(VERSIONS.map(([, pattern]) => pattern.source).join('|'), 'g');
 
-export function versionsOf(title: string): string[] {
+export const versionsOf = remembering((title): readonly string[] => {
   const text = normalize(title);
   return VERSIONS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
-}
+});
 
 /** Parts of a title that say nothing about which recording it is. */
 const NOISE =
   /\b(feat|ft|featuring|prod|prod by|with|official|audio|video|videoclip|clip|klip|lyrics?|lyric video|visuali[sz]er|hd|hq|4k|mv|m v|explicit|clean|remaster\w*|radio edit|single version|album version|bonus track|premera|oficialnyi|tekst|deluxe|original mix)\b/;
 
-export function coreTitle(title: string): string {
+export const coreTitle = remembering((title) => {
   const withoutBrackets = title.replace(/[([{][^)\]}]*[)\]}]/g, (group) =>
     NOISE.test(normalize(group)) ? ' ' : group,
   );
@@ -100,7 +143,7 @@ export function coreTitle(title: string): string {
     .replace(/\s+[-–—]\s+([^-–—]*)$/, (tail, words: string) => (NOISE.test(normalize(words)) ? '' : tail));
   const core = normalize(withoutTail);
   return core || normalize(title);
-}
+});
 
 /** Without anything in brackets or after a dash: «Sunflower (Spider-Man: Into the Spider-Verse)». */
 function shortTitle(title: string): string {
@@ -130,26 +173,89 @@ export function tidyTitle(title: string): string {
 
 const DASH = /^(.+?)\s+[-–—]\s+(.+)$/;
 
-const BETWEEN_ARTISTS = /\s*(?:,|;|\/|\+|&|\bfeat\.?|\bft\.?|\sx\s|\sX\s|\s×\s|\sи\s|\sand\s|\svs\.?\s)\s*/i;
+const BETWEEN_ARTISTS = /\s*(?:,|;|\/|\+|&|\bfeat\.?|\bft\.?|\s[xх×]\s|\sи\s|\sand\s|\svs\.?\s)\s*/i;
 
 /** Names with a comma of their own. */
 const WHOLE_NAMES =
   /^(tyler, the creator|earth, wind (?:&|and) fire|crosby, stills(?: &|,) nash(?: (?:&|and) young)?|emerson, lake (?:&|and) palmer|blood, sweat (?:&|and) tears|peter, paul (?:&|and) mary)/i;
 
+/** After these there is another artist. The «х» is typed in both alphabets. */
+const SURE_SIGN = /\s*[,;]\s*|[\s([]+(?:featuring|feat|ft)\b\.?\s*|\s+[xх×]\s+|\s+vs\.?\s+/i;
+/** And these may as well stand inside of one name: «Король и Шут», «Miyagi & Эндшпиль», «AC/DC». */
+const UNSURE_SIGN = /(\s*[&+/]\s*|\s+(?:и|and)\s+)/i;
+
+export interface ArtistPiece {
+  /** As it is written. All pieces together are the whole line. */
+  text: string;
+  /** Absent for a sign between two names. */
+  name?: string;
+}
+
+/** Without the bracket that was opened before the name: «MACAN (feat. A.V.G)». */
+const bareName = (text: string) => text.trim().replace(/^([^([]*?)\s*[)\]]$/, '$1');
+
 /**
- * The first of several artists, as it is written: «Kai Angel, 9mice» → «Kai Angel». Names joined
- * with "&" or «и» stay together, because they may be one: «Король и Шут», «Miyagi & Эндшпиль».
+ * The line of artists in pieces: «Kai Angel, 9mice» → «Kai Angel», «, », «9mice». Names with an unsure
+ * sign stay together, unless they are among `several`, those who are known not to be one.
  */
-export function mainArtist(artist: string): string {
+export function piecesOf(artist: string, several: readonly string[] = []): ArtistPiece[] {
+  const pieces: ArtistPiece[] = [];
+  const add = (text: string) => {
+    const name = bareName(text);
+    if (text) pieces.push(name ? { text, name } : { text });
+  };
+  let rest = artist;
+  while (rest) {
+    const start = WHOLE_NAMES.exec(rest)?.[0].length ?? 0;
+    const sign = SURE_SIGN.exec(rest.slice(start));
+    const group = sign ? rest.slice(0, start + sign.index) : rest;
+    if (several.includes(bareName(group))) {
+      group.split(UNSURE_SIGN).forEach((text, index) => (index % 2 ? pieces.push({ text }) : add(text)));
+    } else {
+      add(group);
+    }
+    if (!sign) break;
+    pieces.push({ text: sign[0] });
+    rest = rest.slice(group.length + sign[0].length);
+  }
+  return pieces;
+}
+
+/** Whether nobody but a catalog can tell if this is one artist or several. */
+export const isUnsureName = (name: string) => UNSURE_SIGN.test(name) && !WHOLE_NAMES.test(name);
+
+/**
+ * The first of several artists, as it is written: «Kai Angel, 9mice» → «Kai Angel». Names with an
+ * unsure sign stay together.
+ */
+export const mainArtist = remembering((artist) => {
   const whole = WHOLE_NAMES.exec(artist)?.[0];
-  return (
-    whole ?? (artist.split(/\s*(?:,|;|\bfeat\.?\s|\bft\.?\s|\s[x×]\s|\svs\.?\s)\s*/i)[0]?.trim() || artist)
-  );
+  return whole ?? (artist.split(SURE_SIGN, 1)[0]?.trim() || artist);
+});
+
+/** Everybody who sings. Names with an unsure sign stay together. */
+export const singersIn = (artist: string): string[] => piecesOf(artist).flatMap(({ name }) => name ?? []);
+
+/** The same with every sign taken for a sign between two artists: enough to compare songs. */
+export function namesOf(artist: string): string[] {
+  return artist
+    .split(BETWEEN_ARTISTS)
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+const GUESTS = /[\s([](?:feat|ft|featuring)\b\.?\s*([^)\]]+)/i;
+
+/** Those whom only the title names: «Feels (feat. Katy Perry & Big Sean)». */
+export const guestsIn = (title: string): string => GUESTS.exec(title)?.[1]?.trim() ?? '';
+
+/** `namesOf` together with the guests. */
+export function singersOf({ artist, title }: Pick<Track, 'artist' | 'title'>): string[] {
+  return [...namesOf(artist), ...namesOf(guestsIn(title))];
 }
 
 export function splitArtists(artist: string): string[] {
-  return artist
-    .split(BETWEEN_ARTISTS)
+  return namesOf(artist)
     .map(normalize)
     .filter((name) => name.length > 0);
 }
@@ -254,12 +360,14 @@ export function matchScore(wanted: Comparable, found: Comparable): number {
   const wantedShort = shortTitle(wanted.title);
   const wantedArtists = splitArtists(wanted.artist);
 
-  // Uploads are often called "Artist - Title", with the uploader as the artist.
-  const artists = splitArtists(found.artist);
+  // Uploads are often called "Artist - Title", with the uploader as the artist. In a catalog only
+  // the guests are named in the title: «Get Lucky (Music Box Version of Daft Punk)» is a cover.
+  const isInCatalog = CATALOGS.has(found.source);
+  const artists = isInCatalog ? singersOf(found).map(normalize) : splitArtists(found.artist);
   const isUploader = artistScore(wantedArtists, artists, '') === 0;
+  if (isUploader && isInCatalog) return 0;
   const dash = DASH.exec(found.title);
   const named = dash?.[1] ? splitArtists(dash[1]) : [];
-  if (isUploader && CATALOGS.has(found.source) && artistScore(wantedArtists, named, '') > 0) return 0;
   const readings: { title: string; short: string; artists: string[] }[] = [
     { title: coreTitle(found.title), short: shortTitle(found.title), artists },
   ];
@@ -430,15 +538,13 @@ export function isNamedLike(query: string, name: string | undefined): boolean {
   return name !== undefined && artistKey(query) === artistKey(name);
 }
 
-export function artistKey(name: string): string {
-  return spokenWords(name).join(' ');
-}
+export const artistKey = remembering((name) => spokenWords(name).join(' '));
 
 /** What a song is called, whatever has been done to it: "Numb (Live)" and "Numb - slowed" are "numb". */
-export function songName(title: string): string {
+export const songName = remembering((title) => {
   const plain = normalize(title.replace(/[([{][^)\]}]*[)\]}]/g, ' '));
   return coreTitle(plain).replace(VERSION_WORDS, ' ').replace(/\s+/g, ' ').trim() || normalize(title);
-}
+});
 
 /**
  * Whether a listener would say "this one again": another upload, a remix, a cover, a mash-up.

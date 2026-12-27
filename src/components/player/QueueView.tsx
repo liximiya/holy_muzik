@@ -2,8 +2,9 @@ import { useState } from 'react';
 
 import { SortableTracks } from '@/components/lists/SortableTracks';
 import { useT } from '@/i18n';
-import { moveInQueue, removeFromQueue, skipTo } from '@/services/player/controller';
+import { choose, moveInQueue, removeFromQueue } from '@/services/player/controller';
 import { usePlayer } from '@/store/player';
+import { openSheet } from '@/store/sheet';
 
 export function QueueView() {
   const t = useT();
@@ -19,7 +20,11 @@ export function QueueView() {
       startAt={startAt}
       bottom={32}
       removeLabel={t('player.remove')}
-      onPress={(index) => void skipTo(index)}
+      onPress={(index) => void choose(index)}
+      onLongPress={(index) => {
+        const track = queue[index];
+        if (track) openSheet({ kind: 'track', track });
+      }}
       onMove={(from, to) => void moveInQueue(from, to)}
       onRemove={(index) => void removeFromQueue(index)}
     />

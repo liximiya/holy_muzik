@@ -13,20 +13,13 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.pow
-import kotlin.random.Random
 import org.json.JSONObject
 
-/**
- * Colours of a cover: single ones for signs and lights, a small mesh of them for [AuraView],
- * and a soft picture for the widgets, which cannot move.
- */
+/** Colours of a cover: single ones for signs and lights, and a small mesh of them for [Ink]. */
 internal object Artwork {
   /** Change after editing the look, so that pictures saved earlier are not reused. */
   private const val VERSION = 4
 
-  private const val GRID = 32
-  private const val WIDTH = 144
-  private const val HEIGHT = 312
   private const val MAX_FILES = 400
 
   private const val MESH = 8
@@ -156,7 +149,7 @@ internal object Artwork {
    * Vivid points count for more than dull ones, or everything would melt into gray, and bright
    * spots are dimmed as far as white words need it.
    */
-  private fun mesh(cover: Bitmap): String {
+  fun mesh(cover: Bitmap): String {
     val fine = MESH * 6
     val sample = Sample(cover, fine)
     val red = FloatArray(MESH * MESH)
@@ -203,78 +196,6 @@ internal object Artwork {
   private fun rgb(red: Float, green: Float, blue: Float) = Color.rgb(
     red.toInt().coerceIn(0, 255), green.toInt().coerceIn(0, 255), blue.toInt().coerceIn(0, 255),
   )
-
-  fun backdrop(cover: Bitmap): Bitmap {
-    val sample = Sample(cover, GRID)
-    val red = blur(sample.red)
-    val green = blur(sample.green)
-    val blue = blur(sample.blue)
-
-    // White text must stay readable on any cover, so bright ones are dimmed more.
-    val brightness = red.indices.sumOf { luma(red[it], green[it], blue[it]).toDouble() } / red.size
-    val exposure = minOf(1.0, 78.0 / maxOf(brightness, 1.0)).toFloat()
-
-    val random = Random(1)
-    val output = IntArray(WIDTH * HEIGHT)
-    for (y in 0 until HEIGHT) {
-      val v = y.toFloat() / (HEIGHT - 1)
-      val shade = exposure * (1f - 0.5f * v)
-      for (x in 0 until WIDTH) {
-        val u = x.toFloat() / (WIDTH - 1)
-        val r = sample(red, u, v)
-        val g = sample(green, u, v)
-        val b = sample(blue, u, v)
-        val gray = luma(r, g, b)
-        // One step of noise hides the bands that smooth dark gradients have on 8-bit screens.
-        val grain = random.nextFloat() - random.nextFloat()
-        fun channel(value: Float) =
-          ((gray + (value - gray) * 1.35f) * shade + grain).toInt().coerceIn(0, 255)
-        output[y * WIDTH + x] = Color.rgb(channel(r), channel(g), channel(b))
-      }
-    }
-    return Bitmap.createBitmap(output, WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-  }
-
-  private fun luma(r: Float, g: Float, b: Float) = 0.299f * r + 0.587f * g + 0.114f * b
-
-  /** Three box blurs in a row look the same as a real Gaussian one. */
-  private fun blur(source: FloatArray): FloatArray {
-    var current = source
-    repeat(3) {
-      current = boxBlur(current, stepX = 1, stepY = 0)
-      current = boxBlur(current, stepX = 0, stepY = 1)
-    }
-    return current
-  }
-
-  private fun boxBlur(source: FloatArray, stepX: Int, stepY: Int): FloatArray {
-    val radius = 4
-    return FloatArray(source.size) { index ->
-      val x = index % GRID
-      val y = index / GRID
-      var sum = 0f
-      for (offset in -radius..radius) {
-        val sx = (x + offset * stepX).coerceIn(0, GRID - 1)
-        val sy = (y + offset * stepY).coerceIn(0, GRID - 1)
-        sum += source[sy * GRID + sx]
-      }
-      sum / (2 * radius + 1)
-    }
-  }
-
-  private fun sample(source: FloatArray, u: Float, v: Float): Float {
-    val x = u * (GRID - 1)
-    val y = v * (GRID - 1)
-    val left = x.toInt()
-    val top = y.toInt()
-    val right = minOf(left + 1, GRID - 1)
-    val bottom = minOf(top + 1, GRID - 1)
-    val fx = x - left
-    val fy = y - top
-    val upper = source[top * GRID + left] * (1 - fx) + source[top * GRID + right] * fx
-    val lower = source[bottom * GRID + left] * (1 - fx) + source[bottom * GRID + right] * fx
-    return upper * (1 - fy) + lower * fy
-  }
 
   private fun prune(folder: File) {
     val files = folder.listFiles() ?: return

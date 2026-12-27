@@ -15,6 +15,7 @@ import {
   type LinkTarget,
   type Release,
   type RequestOptions,
+  type SimilarArtist,
   type Track,
 } from './types';
 
@@ -38,7 +39,7 @@ export class YandexMusicProvider implements IMusicProvider {
     const artist = at(rows[0], 'artist');
     const id = str(at(artist, 'id'));
     if (!id || !isNamedLike(query, str(at(artist, 'name')))) return tracks;
-    const popular = await this.popular(id, limit, signal);
+    const popular = await this.getHits(id, limit, signal);
     const known = new Set(popular.map((track) => track.id));
     return [...popular, ...tracks.filter((track) => !known.has(track.id))];
   }
@@ -74,16 +75,15 @@ export class YandexMusicProvider implements IMusicProvider {
   async getRadio(track: Track, signal?: AbortSignal): Promise<Track[]> {
     const artist = str(at(list(await this.call(`/tracks/${track.sourceId}`, signal))[0], 'artists', 0, 'id'));
     if (!artist) return [];
-    const json = await this.call(`/artists/${artist}/similar`, signal);
-    const similar = list(at(json, 'similarArtists')).flatMap((item) => str(at(item, 'id')) ?? []);
+    const similar = await this.getSimilarArtists(artist, signal);
     // The closest ones come first, so they are taken more often, but not always the same.
     const chosen = similar
-      .map((id, place) => ({ id, luck: Math.random() * (place + 5) }))
+      .map(({ sourceId: id }, place) => ({ id, luck: Math.random() * (place + 5) }))
       .sort((a, b) => a.luck - b.luck)
       .slice(0, RADIO_ARTISTS);
     const hits = await Promise.all(
       [artist, ...chosen.map(({ id }) => id)].map((id) =>
-        this.popular(id, RADIO_HITS, signal).catch(() => []),
+        this.getHits(id, RADIO_HITS, signal).catch(() => []),
       ),
     );
     // One song of each artist, then another one of each.
@@ -113,9 +113,39 @@ export class YandexMusicProvider implements IMusicProvider {
     };
   }
 
-  private async popular(artist: string, limit: number, signal?: AbortSignal): Promise<Track[]> {
-    const json = await this.call(`/artists/${artist}/tracks?page=0&page-size=${limit}`, signal);
+  /** Whom the country listens to today. */
+  async getPopularArtists(signal?: AbortSignal): Promise<CollectionSummary[]> {
+    const json = await this.call('/landing3/chart', signal);
+    const artists = list(at(json, 'chart', 'tracks')).flatMap((row) =>
+      parseArtist(at(at(row, 'track') ?? row, 'artists', 0)),
+    );
+    return [...new Map(artists.map((artist) => [artist.sourceId, artist])).values()];
+  }
+
+  async getSimilarArtists(artistId: string, signal?: AbortSignal): Promise<SimilarArtist[]> {
+    const json = await this.call(`/artists/${artistId}/similar`, signal);
+    return list(at(json, 'similarArtists')).flatMap((item) =>
+      parseArtist(item).map(({ sourceId, title, artworkUrl }) => ({
+        source: this.id,
+        sourceId,
+        name: title,
+        genres: list(at(item, 'genres')).flatMap((genre) => str(genre) ?? []),
+        artworkUrl,
+      })),
+    );
+  }
+
+  async getHits(artistId: string, limit: number, signal?: AbortSignal): Promise<Track[]> {
+    const json = await this.call(`/artists/${artistId}/tracks?page=0&page-size=${limit}`, signal);
     return parseTracks(at(json, 'tracks'));
+  }
+
+  async getLatest(artistId: string, limit: number, signal?: AbortSignal): Promise<Release[]> {
+    const json = await this.call(
+      `/artists/${artistId}/direct-albums?page=0&page-size=${limit}&sort-by=year`,
+      signal,
+    );
+    return list(at(json, 'albums')).flatMap(parseRelease);
   }
 
   async getTrack(sourceId: string, signal?: AbortSignal): Promise<Track> {
@@ -156,7 +186,7 @@ export class YandexMusicProvider implements IMusicProvider {
     if (ref.kind === 'artist') {
       const [json, tracks] = await Promise.all([
         this.call(`/artists/${ref.sourceId}/brief-info`, signal),
-        this.popular(ref.sourceId, 200, signal),
+        this.getHits(ref.sourceId, 200, signal),
       ]);
       return {
         ...ref,
@@ -170,7 +200,7 @@ export class YandexMusicProvider implements IMusicProvider {
 
     // Two kinds of playlist links exist: "user/number" and a single uuid.
     const [owner, number] = ref.sourceId.split('/');
-    const json = await this.call(
+    const json = await this.getPlaylist(
       number ? `/users/${owner}/playlists/${number}` : `/playlist/${ref.sourceId}`,
       signal,
     );
@@ -198,7 +228,7 @@ export class YandexMusicProvider implements IMusicProvider {
     const uuid = profile.match(/\/playlists\/([\w.-]{8,})/)?.[1];
     const name = login ?? profile.trim().replace(/@(ya|yandex)\.\w+$/, '');
     if (!uuid && !/^[\w.-]+$/.test(name)) throw new ProviderError('unsupported', this.id, 'Not a profile');
-    const json = await this.call(uuid ? `/playlist/${uuid}` : `/users/${name}/playlists/3`, signal);
+    const json = await this.getPlaylist(uuid ? `/playlist/${uuid}` : `/users/${name}/playlists/3`, signal);
     const rows = list(at(json, 'tracks'));
     const known = parseTracks(rows);
     if (known.length === rows.length) {
@@ -238,6 +268,18 @@ export class YandexMusicProvider implements IMusicProvider {
     if (uuid) return collection('playlist', uuid);
     if (/\/chart/.test(path)) return collection('chart', 'main');
     return null;
+  }
+
+  private async getPlaylist(path: string, signal?: AbortSignal): Promise<unknown> {
+    try {
+      return await this.call(path, signal);
+    } catch (error) {
+      // The answer to a login that nobody has, and to a profile that is closed.
+      if (error instanceof ProviderError && (error.status === 400 || error.status === 403)) {
+        throw new ProviderError('not_found', this.id, error.message, error.status);
+      }
+      throw error;
+    }
   }
 
   private async getTracks(

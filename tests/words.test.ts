@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ProviderError, type Track } from '@/providers/types';
 import { parseWords } from '@/providers/youtube/parse';
-import { findWords } from '@/services/lyrics/find';
+import { findTexts, findWords, type Libraries, type Source } from '@/services/lyrics/find';
 import { parseLrc, toLrc, type RawLyrics } from '@/services/lyrics/lrc';
 
 const track: Track = {
@@ -13,54 +13,71 @@ const track: Track = {
   artist: 'Бьянка',
   durationMs: 206_000,
 };
-const timed: RawLyrics = { synced: '[00:01.000]line', plain: null, instrumental: false, isSure: true };
-const doubtful: RawLyrics = { synced: '[00:07.000]line', plain: null, instrumental: false };
+const timed: RawLyrics = { synced: '[00:01.000]line', plain: null, instrumental: false };
+const other: RawLyrics = {
+  synced: '[00:07.000]line',
+  plain: null,
+  instrumental: false,
+  others: [{ synced: '[00:09.000]line' }],
+};
 const untimed: RawLyrics = { synced: null, plain: 'line', instrumental: false };
+const silent: RawLyrics = { synced: null, plain: null, instrumental: true };
 const says = (answer: RawLyrics | null) => vi.fn(() => Promise.resolve(answer));
 const fails = () => vi.fn(() => Promise.reject(new ProviderError('network', 'app', 'down')));
 const after = (ms: number, answer: RawLyrics | null) =>
   vi.fn(() => new Promise<RawLyrics | null>((resolve) => setTimeout(resolve, ms, answer)));
+const names = ['youtube', 'lrclib', 'netease'] as const;
+const all = (...sources: Source[]): Libraries => sources.map((source, index) => [names[index]!, source]);
+const find = (...sources: Source[]) => findWords(track, all(...sources));
 
 describe('findWords', () => {
-  it('does not trouble the second library if the first one has the lines with timestamps', async () => {
-    const spare = says(timed);
-    expect(await findWords(track, says(timed), spare)).toBe(timed);
-    expect(spare).not.toHaveBeenCalled();
+  it('troubles nobody else if the first library has the lines with timestamps', async () => {
+    const [second, third] = [says(other), says(other)];
+    expect(await find(says(timed), second, third)).toEqual({ ...timed, library: 'youtube' });
+    expect(second).not.toHaveBeenCalled();
+    expect(third).not.toHaveBeenCalled();
   });
-  it('asks the second one when the first has nothing, only plain words, or is down', async () => {
-    expect(await findWords(track, says(null), says(timed))).toBe(timed);
-    expect(await findWords(track, says(untimed), says(timed))).toBe(timed);
-    expect(await findWords(track, fails(), says(timed))).toBe(timed);
+  it('asks the next one when those before it have nothing, only plain words, or are down', async () => {
+    const third = says(other);
+    expect(await find(says(null), says(timed), third)).toEqual({ ...timed, library: 'lrclib' });
+    expect(await find(says(untimed), says(timed), third)).toEqual({ ...timed, library: 'lrclib' });
+    expect(await find(fails(), says(timed), third)).toEqual({ ...timed, library: 'lrclib' });
+    expect(third).not.toHaveBeenCalled();
+    expect(await find(says(untimed), fails(), third)).toEqual({ ...other, library: 'netease' });
   });
   it('keeps the plain words if there are no timestamps anywhere', async () => {
-    expect(await findWords(track, says(untimed), says(null))).toBe(untimed);
-    expect(await findWords(track, says(untimed), fails())).toBe(untimed);
-    expect(await findWords(track, says(null), says(untimed))).toBe(untimed);
+    expect(await find(says(untimed), says(null), says(null))).toEqual({ ...untimed, library: 'youtube' });
+    expect(await find(says(null), says(untimed), fails())).toEqual({ ...untimed, library: 'lrclib' });
   });
-  it('asks for a second opinion about timestamps that nobody has confirmed', async () => {
-    expect(await findWords(track, says(doubtful), says(timed))).toBe(timed);
-    expect(await findWords(track, says(doubtful), says(untimed))).toBe(doubtful);
-    expect(await findWords(track, says(doubtful), says(null))).toBe(doubtful);
-    expect(await findWords(track, says(doubtful), fails())).toBe(doubtful);
+  it('believes that nobody sings only if nobody knows any words', async () => {
+    expect(await find(says(null), says(silent), says(null))).toEqual({ ...silent, library: 'lrclib' });
+    expect(await find(says(untimed), says(silent), says(null))).toEqual({ ...untimed, library: 'youtube' });
   });
-  it('shows doubtful timestamps if the second opinion takes too long', async () => {
-    vi.useFakeTimers();
-    const found = findWords(track, says(doubtful), after(9000, timed));
-    await vi.advanceTimersByTimeAsync(2600);
-    expect(await found).toBe(doubtful);
-    vi.useRealTimers();
-  });
-  it('says that there are no words only if the first library has really been asked', async () => {
-    expect(await findWords(track, says(null), says(null))).toBeNull();
-    expect(await findWords(track, says(null), fails())).toBeNull();
-    await expect(findWords(track, fails(), says(null))).rejects.toThrow('down');
+  it('says that there are no words only if every library has really been asked', async () => {
+    expect(await find(says(null), says(null), says(null))).toBeNull();
+    await expect(find(fails(), says(null), says(null))).rejects.toThrow('down');
+    await expect(find(says(null), says(null), fails())).rejects.toThrow('down');
   });
   it('does not wait for a slow library', async () => {
     vi.useFakeTimers();
-    const found = findWords(track, after(9000, untimed), after(300, timed));
+    const found = find(after(9000, untimed), after(300, timed), says(null));
     await vi.advanceTimersByTimeAsync(2900);
-    expect(await found).toBe(timed);
+    expect(await found).toEqual({ ...timed, library: 'lrclib' });
     vi.useRealTimers();
+  });
+});
+
+describe('findTexts', () => {
+  it('collects everything with timestamps from the libraries that have not been asked yet', async () => {
+    const first = says(timed);
+    expect(await findTexts(track, all(first, says(other), fails()), 'youtube')).toEqual([
+      { library: 'lrclib', synced: other.synced },
+      { library: 'lrclib', synced: '[00:09.000]line' },
+    ]);
+    expect(first).not.toHaveBeenCalled();
+    expect(await findTexts(track, all(says(untimed), says(null), says(timed)), undefined)).toEqual([
+      { library: 'netease', synced: timed.synced },
+    ]);
   });
 });
 

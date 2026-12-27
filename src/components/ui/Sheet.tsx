@@ -1,3 +1,4 @@
+import { ZoneView } from 'holy-player';
 import { useEffect, type ReactNode } from 'react';
 import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -83,7 +84,7 @@ export function Sheet({ children, isClosing, onClose, onClosed }: Props) {
   }));
 
   return (
-    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
+    <ZoneView style={StyleSheet.absoluteFill} accessibilityViewIsModal>
       <Animated.View style={[StyleSheet.absoluteFill, styles.shade, shade]}>
         <Pressable
           accessibilityRole="button"
@@ -115,14 +116,14 @@ export function Sheet({ children, isClosing, onClose, onClosed }: Props) {
           </Animated.View>
         </GestureDetector>
       </Animated.View>
-    </View>
+    </ZoneView>
   );
 }
 
 const styles = StyleSheet.create({
   shade: { backgroundColor: 'rgba(0,0,0,0.42)' },
   place: { justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: AIR },
-  panel: { maxHeight: '86%', maxWidth: 560, width: '100%', paddingBottom: 12 },
+  panel: { maxHeight: '90%', maxWidth: 560, width: '100%', paddingBottom: 12 },
   handle: {
     alignSelf: 'center',
     width: 36,

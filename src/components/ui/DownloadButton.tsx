@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 
 import { color, motion } from '@/theme';
 
+import { Appear } from './Appear';
 import { IconButton } from './IconButton';
 import { Close, Download, Downloaded } from './icons';
 
@@ -39,7 +40,7 @@ export function DownloadButton({
   return (
     <View>
       {isComing && <Progress part={part} />}
-      <Animated.View key={stage} entering={FadeIn}>
+      <Appear key={stage}>
         <IconButton
           icon={stage === 'done' ? Downloaded : isComing ? Close : Download}
           label={label}
@@ -48,7 +49,7 @@ export function DownloadButton({
           isRaised={isRaised}
           onPress={onPress}
         />
-      </Animated.View>
+      </Appear>
     </View>
   );
 }

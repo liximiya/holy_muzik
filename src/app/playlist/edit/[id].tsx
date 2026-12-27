@@ -5,16 +5,17 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SortableTracks } from '@/components/lists/SortableTracks';
-import { TopBar } from '@/components/lists/TrackListScreen';
 import { Cover } from '@/components/ui/Cover';
 import { Close, Picture } from '@/components/ui/icons';
 import { Screen } from '@/components/ui/Screen';
 import { Text } from '@/components/ui/Text';
+import { BELOW_BAR, TopBar } from '@/components/ui/TopBar';
 import { Touchable } from '@/components/ui/Touchable';
 import { playlistById, renamePlaylist } from '@/db/library';
 import { useDock } from '@/hooks/useDock';
 import { useTint } from '@/hooks/useTint';
 import { errorKey, useT } from '@/i18n';
+import { device } from '@/lib/device';
 import { refreshLibrary } from '@/lib/queryClient';
 import { showToast } from '@/lib/toast';
 import { chooseCover, moveSong, playlistKey, removeSongs, setCover } from '@/services/playlists';
@@ -34,9 +35,10 @@ export default function EditPlaylistScreen() {
     queryFn: () => playlistById(playlistId),
   });
   const tint = useTint(data?.artworkUrl);
+  const hint = device.isTv ? 'playlist.editHintTv' : 'playlist.editHint';
 
   return (
-    <Screen mesh={tint?.mesh} over={<TopBar title={data?.title ?? ''} isSolid={false} />}>
+    <Screen mesh={tint?.mesh} over={<TopBar title={data?.title ?? ''} isScrolled={false} />}>
       {data && (
         <View style={styles.list}>
           <SortableTracks
@@ -50,12 +52,12 @@ export default function EditPlaylistScreen() {
               if (track) void removeSongs(playlistId, [track.id]);
             }}
             header={
-              <View style={[styles.header, { paddingTop: insets.top + 74 }]}>
+              <View style={[styles.header, { paddingTop: insets.top + BELOW_BAR + 22 }]}>
                 <CoverChoice id={playlistId} artworkUrl={data.artworkUrl} isOwn={data.ownCover !== null} />
                 <View style={styles.names}>
                   <Name id={playlistId} title={data.title} />
                   <Text variant="caption" tone="secondary">
-                    {t(data.tracks.length > 1 ? 'playlist.editHint' : 'playlist.editEmpty')}
+                    {t(data.tracks.length > 1 ? hint : 'playlist.editEmpty')}
                   </Text>
                 </View>
               </View>
@@ -128,7 +130,7 @@ function Name({ id, title }: { id: number; title: string }) {
       selectionColor={color.text}
       maxLength={80}
       returnKeyType="done"
-      style={styles.name}
+      style={[styles.name, device.isTv && styles.ringed]}
     />
   );
 }
@@ -167,6 +169,15 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.58)',
   },
   names: { flex: 1, gap: 8 },
+  // The ring of a remote goes around the name, and not through its first letter.
+  ringed: {
+    marginLeft: -12,
+    paddingHorizontal: 12,
+    paddingTop: 5,
+    paddingBottom: 5,
+    borderBottomWidth: 0,
+    borderRadius: 14,
+  },
   name: {
     ...typography.title,
     color: color.text,

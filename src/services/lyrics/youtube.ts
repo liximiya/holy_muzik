@@ -3,8 +3,8 @@ import type { Track } from '@/providers/types';
 import { findOnYouTube } from '@/services/player/resolver';
 import { isSourceEnabled } from '@/store/settings';
 
+import { IN_SYNC_MS } from './choose';
 import { parseLrc, toLrc, type RawLyrics } from './lrc';
-import { IN_SYNC_MS } from './lrclib';
 import { isSingable } from './timing';
 
 /**
@@ -20,5 +20,5 @@ export async function fetchFromYouTube(track: Track, signal?: AbortSignal): Prom
   const gap = song.durationMs && track.durationMs ? Math.abs(song.durationMs - track.durationMs) : 0;
   const isInSync = synced !== null && gap <= IN_SYNC_MS && isSingable(parseLrc(synced), track.durationMs);
   const plain = words.plain ?? (words.lines.map(({ text }) => text).join('\n') || null);
-  return { synced: isInSync ? synced : null, plain, instrumental: false, isSure: isInSync };
+  return { synced: isInSync ? synced : null, isStretched: false, plain, instrumental: false };
 }

@@ -1,7 +1,6 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
 
-import { List } from '@/components/lists/List';
+import { Row } from '@/components/lists/Row';
 import { Card } from '@/components/lists/Shelf';
 import { Cover } from '@/components/ui/Cover';
 import { useArtistPhoto } from '@/services/artists';
@@ -9,7 +8,7 @@ import { openArtist } from '@/services/openArtist';
 import { GUTTER } from '@/theme';
 
 const SIZE = 104;
-const Gap = () => <View style={{ width: 16 }} />;
+const NAME = 32;
 
 export function ArtistCard({ name, size }: { name: string; size: number }) {
   const router = useRouter();
@@ -17,10 +16,10 @@ export function ArtistCard({ name, size }: { name: string; size: number }) {
   return (
     <Card
       title={name}
-      cover={<Cover url={photo} size={size} radius={size / 2} />}
+      cover={<Cover url={photo} size={size} isFace />}
       size={size}
       isCentred
-      onPress={() => openArtist({ artist: name }, router)}
+      onPress={() => openArtist(name, router)}
     />
   );
 }
@@ -28,20 +27,8 @@ export function ArtistCard({ name, size }: { name: string; size: number }) {
 /** Artists by name alone: their photos arrive as the row is scrolled. */
 export function ArtistShelf({ names }: { names: readonly string[] }) {
   return (
-    <View style={styles.shelf}>
-      <List
-        horizontal
-        data={names}
-        keyExtractor={(name) => name}
-        contentContainerStyle={styles.content}
-        ItemSeparatorComponent={Gap}
-        renderItem={({ item }) => <ArtistCard name={item} size={SIZE} />}
-      />
-    </View>
+    <Row items={names} keyOf={(name) => name} width={SIZE} height={SIZE + NAME} gap={16} side={GUTTER}>
+      {(name) => <ArtistCard name={name} size={SIZE} />}
+    </Row>
   );
 }
-
-const styles = StyleSheet.create({
-  shelf: { height: SIZE + 38 },
-  content: { paddingHorizontal: GUTTER, paddingTop: 6 },
-});

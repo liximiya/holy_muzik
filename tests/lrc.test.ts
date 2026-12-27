@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { activeLineIndex, parseLrc } from '@/services/lyrics/lrc';
+import { activeLineIndex, linesOf, parseLrc } from '@/services/lyrics/lrc';
 
 describe('parseLrc', () => {
   it('reads all timestamp precisions', () => {
@@ -46,4 +46,20 @@ describe('activeLineIndex', () => {
     [999_999, 2],
   ])('at %i ms → %i', (position, index) => expect(activeLineIndex(lines, position)).toBe(index));
   it('survives an empty list', () => expect(activeLineIndex([], 100)).toBe(-1));
+});
+
+describe('linesOf', () => {
+  const synced = '[00:01.00]a\n[00:03.00]b';
+  const times = (shiftMs?: number) => linesOf({ synced, shiftMs }).map(({ timeMs }) => timeMs);
+  it('leaves the words where they are until the user moves them', () => {
+    expect(times()).toEqual([1000, 3000]);
+    expect(times(0)).toEqual([1000, 3000]);
+  });
+  it('moves them both ways, but never before the song', () => {
+    expect(times(700)).toEqual([1700, 3700]);
+    expect(times(-1400)).toEqual([0, 1600]);
+  });
+  it('has nothing to show for words without timestamps', () => {
+    expect(linesOf({ synced: null, shiftMs: 500 })).toEqual([]);
+  });
 });

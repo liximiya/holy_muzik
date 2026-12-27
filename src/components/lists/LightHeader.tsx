@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PlayDisc } from '@/components/ui/PlayDisc';
 import { Text } from '@/components/ui/Text';
+import { BELOW_BAR } from '@/components/ui/TopBar';
 import { useT } from '@/i18n';
 import { GUTTER } from '@/theme';
 
@@ -13,7 +14,8 @@ interface Props {
   tint?: string;
   isPlaying: boolean;
   isBusy?: boolean;
-  onPress: () => void;
+  /** Undefined if there is nothing to play. */
+  onPress: (() => void) | undefined;
 }
 
 /** The beginning of a page that has no cover of its own: its name on its colours, and the button that starts it. */
@@ -21,22 +23,24 @@ export function LightHeader({ title, note, tint, isPlaying, isBusy, onPress }: P
   const t = useT();
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.header, { paddingTop: insets.top + 96 }]}>
+    <View style={[styles.header, { paddingTop: insets.top + BELOW_BAR + 44 }]}>
       <View style={styles.names}>
         <Text accessibilityRole="header" numberOfLines={2} adjustsFontSizeToFit style={styles.title}>
           {title}
         </Text>
         <Text tone="secondary">{note}</Text>
       </View>
-      <PlayDisc
-        isFirst
-        size={68}
-        label={`${t('collection.play')}: ${title}`}
-        isPlaying={isPlaying}
-        isBusy={isBusy}
-        tint={tint}
-        onPress={onPress}
-      />
+      {onPress && (
+        <PlayDisc
+          isFirst
+          size={68}
+          label={`${t('collection.play')}: ${title}`}
+          isPlaying={isPlaying}
+          isBusy={isBusy}
+          tint={tint}
+          onPress={onPress}
+        />
+      )}
     </View>
   );
 }

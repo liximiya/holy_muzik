@@ -1,6 +1,8 @@
 import { useRouter } from 'expo-router';
 
+import { tracksOfMix, type Mix } from '@/db/taste';
 import { useT } from '@/i18n';
+import { mixName, mixNames } from '@/i18n/mixName';
 import type { Collection, CollectionSummary, Track } from '@/providers/types';
 import { fetchCollection } from '@/services/collections';
 import { moodTracks, type MoodId } from '@/services/moods';
@@ -11,6 +13,8 @@ import { usePlayer } from '@/store/player';
 import type { StageItem } from './StageCard';
 
 interface Sources {
+  /** Playlists put together for the user. */
+  mixes: readonly Mix[] | undefined;
   /** The song the user has put on last, and what is like it. */
   seed: Track | undefined;
   similar: readonly Track[];
@@ -21,11 +25,14 @@ interface Sources {
   showcase: readonly CollectionSummary[];
 }
 
+/** The rest of them lie on their own shelf below. */
+const ON_STAGE = ['week', 'day.1'];
+
 /** What is worth a large card today: something of the user's own first, then what everybody listens to. */
 export function useStageItems(sources: Sources): readonly StageItem[] {
   const t = useT();
   const router = useRouter();
-  const { seed, similar, release, chart, season, seasonal, showcase } = sources;
+  const { mixes, seed, similar, release, chart, season, seasonal, showcase } = sources;
   const playing = usePlayer((state) => (state.wantsToPlay ? state.queueTitle : null));
 
   /** The card starts its music, and the same button stops it. */
@@ -33,21 +40,40 @@ export function useStageItems(sources: Sources): readonly StageItem[] {
     item: Omit<StageItem, 'isPlaying' | 'onPlay'>,
     queueTitle: string,
     load: () => Promise<readonly Track[]>,
+    isOffered = false,
   ): StageItem => ({
     ...item,
     isPlaying: playing === queueTitle,
     onPlay: async () => {
       if (usePlayer.getState().queueTitle === queueTitle) return togglePlay();
       const tracks = await load();
-      if (tracks.length > 0) await playTracks(tracks, 0, { title: queueTitle });
+      if (tracks.length > 0) await playTracks(tracks, 0, { title: queueTitle, isOffered });
     },
   });
 
   const items: StageItem[] = [];
+  for (const mix of mixes?.filter(({ id }) => ON_STAGE.includes(id)) ?? []) {
+    const title = mixName(mix.id, t);
+    items.push(
+      card(
+        {
+          key: mix.id,
+          kind: t('stage.mix'),
+          title,
+          subtitle: mixNames(mix, t),
+          artworkUrl: mix.artworkUrl ?? undefined,
+          onOpen: () => router.push({ pathname: '/mix', params: { id: mix.id } }),
+        },
+        title,
+        () => tracksOfMix(mix.id),
+        true,
+      ),
+    );
+  }
   const first = similar.find(({ artworkUrl }) => artworkUrl && artworkUrl !== seed?.artworkUrl);
   if (seed && first) {
     const title = t('home.similar', { title: seed.title });
-    const play = () => playTracks(similar, 0, { title });
+    const play = () => playTracks(similar, 0, { title, isOffered: true });
     items.push(
       card(
         {
@@ -60,6 +86,7 @@ export function useStageItems(sources: Sources): readonly StageItem[] {
         },
         title,
         async () => similar,
+        true,
       ),
     );
   }

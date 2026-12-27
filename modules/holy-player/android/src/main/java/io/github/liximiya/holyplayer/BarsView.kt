@@ -1,6 +1,5 @@
 package io.github.liximiya.holyplayer
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -29,7 +28,7 @@ internal class BarsView(context: Context, appContext: AppContext) : Decoration(c
   override val every = 3
 
   private val canMove: Boolean
-    get() = isMoving && isOnScreen && ValueAnimator.areAnimatorsEnabled()
+    get() = isMoving && isOnScreen && Beat.isWelcome(context)
 
   /** Called after JavaScript has changed something. */
   fun update() {
@@ -38,7 +37,7 @@ internal class BarsView(context: Context, appContext: AppContext) : Decoration(c
       if (isWatching) Pulse.watch() else Pulse.unwatch()
     }
     // On pause they sink to their places.
-    if (isOnScreen && ValueAnimator.areAnimatorsEnabled()) Beat.join(this) else Beat.leave(this)
+    if (isOnScreen && Beat.isWelcome(context)) Beat.join(this) else Beat.leave(this)
     repaint()
   }
 

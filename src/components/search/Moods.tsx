@@ -6,6 +6,7 @@ import { Text } from '@/components/ui/Text';
 import { Touchable } from '@/components/ui/Touchable';
 import { useT } from '@/i18n';
 import { moodGroups, MOODS, type MoodId } from '@/services/moods';
+import { useGenres } from '@/services/taste/genres';
 import { GUTTER } from '@/theme';
 
 const HEIGHT = 46;
@@ -13,9 +14,10 @@ const HEIGHT = 46;
 /** Moods, genres and decades as drops of coloured glass, each in its own light. */
 export function Moods() {
   const t = useT();
+  const favourites = useGenres((state) => state.genres);
   return (
     <View style={styles.groups}>
-      {moodGroups().map(({ id, moods }) => (
+      {moodGroups(favourites).map(({ id, moods }) => (
         <View key={id} style={styles.group}>
           <Text variant="heading" accessibilityRole="header">
             {t(`moods.${id}`)}

@@ -1,18 +1,18 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Gathering } from '@/components/import/Gathering';
 import { ProfileForm } from '@/components/import/ProfileForm';
 import { SpotifyPage } from '@/components/import/SpotifyPage';
-import { TopBar } from '@/components/lists/TrackListScreen';
+import { Appear } from '@/components/ui/Appear';
 import { Button } from '@/components/ui/Button';
 import { Failure } from '@/components/ui/Failure';
 import { Glass } from '@/components/ui/Glass';
 import { Screen } from '@/components/ui/Screen';
 import { Text } from '@/components/ui/Text';
+import { TopBar } from '@/components/ui/TopBar';
 import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
 import { errorKey, useT } from '@/i18n';
 import { sourceName } from '@/i18n/sourceName';
@@ -117,10 +117,14 @@ export default function LikesScreen() {
   const isForm = from !== 'spotify' && !found && !result;
   const isPage = from === 'spotify' && !result && error === null;
   return (
-    <Screen melt={0} over={<TopBar title={sourceName(from, t)} isSolid />}>
-      {isForm ? (
-        <ProfileForm source={from} paddingTop={top} paddingBottom={bottom} onStart={start} />
-      ) : (
+    <Screen melt={0} over={<TopBar title={sourceName(from, t)} />}>
+      {from !== 'spotify' && (
+        // It stays there unseen: after a failure nobody wants to type the name again.
+        <View style={isForm ? styles.fill : styles.unseen}>
+          <ProfileForm source={from} paddingTop={top} paddingBottom={bottom} onStart={start} />
+        </View>
+      )}
+      {!isForm && (
         <View style={[styles.content, { paddingTop: top, paddingBottom: bottom }]}>
           {isPage && (!found || isStuck) && (
             <Text variant="caption" tone="secondary" style={styles.hint}>
@@ -143,12 +147,7 @@ export default function LikesScreen() {
               </View>
             )}
             {found && !isStuck && !result && error === null && (
-              <Animated.View
-                entering={FadeIn.duration(260)}
-                style={isPage ? StyleSheet.absoluteFill : styles.fill}
-              >
-                {progress}
-              </Animated.View>
+              <Appear style={isPage ? StyleSheet.absoluteFill : styles.fill}>{progress}</Appear>
             )}
             {result && (
               <Gathering
@@ -175,6 +174,7 @@ export default function LikesScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  unseen: { display: 'none' },
   content: { flex: 1, paddingHorizontal: GUTTER - 6, gap: 12 },
   hint: { paddingHorizontal: 8 },
   failure: { flex: 1, justifyContent: 'center' },

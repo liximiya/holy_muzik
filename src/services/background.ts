@@ -8,17 +8,17 @@ import { loadLikes } from '@/store/likes';
 import { useSettings, type Settings } from '@/store/settings';
 
 import { followDownloads } from './downloads';
+import { followLyrics } from './lyrics/follow';
 import { connectPlayer } from './player/controller';
-import { installNativeHttp } from './player/http';
+import { installNative } from './player/native';
 import { answerPlayer } from './player/resolver';
 import { phoneTracks } from './phoneMusic';
-import { followLyrics } from './widgets';
 
 /**
  * Everything that must work without a single screen: music started from headphones and
  * downloads continued by the system load only this file.
  */
-installNativeHttp();
+installNative();
 answerPlayer();
 connectPlayer();
 followDownloads();

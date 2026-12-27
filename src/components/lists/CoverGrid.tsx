@@ -39,7 +39,7 @@ export function CoverGrid({ items, header, empty, onScroll }: Props) {
       numColumns={columns}
       keyExtractor={({ key }) => key}
       contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 10, paddingBottom: contentPadding }}
-      ListHeaderComponent={header}
+      ListHeaderComponent={header && <View style={styles.header}>{header}</View>}
       ListEmptyComponent={empty}
       onScroll={onScroll && (({ nativeEvent }) => onScroll(nativeEvent.contentOffset.y))}
       renderItem={({ item, index }) => (
@@ -47,7 +47,7 @@ export function CoverGrid({ items, header, empty, onScroll }: Props) {
           <Card
             title={item.title}
             subtitle={item.subtitle}
-            cover={<Cover url={item.artworkUrl} size={size} radius={radius.tile} />}
+            cover={<Cover url={item.artworkUrl ?? null} size={size} radius={radius.tile} />}
             size={size}
             onPress={item.onPress}
             onLongPress={item.onLongPress}
@@ -58,4 +58,8 @@ export function CoverGrid({ items, header, empty, onScroll }: Props) {
   );
 }
 
-const styles = StyleSheet.create({ cell: { paddingBottom: 22 } });
+const styles = StyleSheet.create({
+  cell: { paddingBottom: 22 },
+  // It has margins of its own.
+  header: { marginHorizontal: -GUTTER },
+});

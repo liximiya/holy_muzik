@@ -1,5 +1,6 @@
+import { SignView } from 'holy-player';
 import type { ComponentType } from 'react';
-import Svg, { Path } from 'react-native-svg';
+import { processColor } from 'react-native';
 
 /**
  * The icons of the app, drawn for it as one family: a grid of 24 points, a round line, plain
@@ -13,29 +14,25 @@ export interface IconProps {
   isFilled?: boolean;
 }
 
-export type Icon = ComponentType<IconProps>;
+/** `parts` is the icon as Android draws it. */
+export type Icon = ComponentType<IconProps> & { parts: string };
 
 type Part = readonly [path: string, kind?: 'shape' | 'solid' | 'soft' | 'hole'];
 
-function icon(...parts: readonly Part[]): Icon {
-  return function DrawnIcon({ size = 24, color = '#FFFFFF', strokeWidth = 1.8, isFilled = false }) {
+function icon(...drawn: readonly Part[]): Icon {
+  const parts = drawn.map(([path, kind = 'line']) => `${kind} ${path}`).join('\n');
+  function DrawnIcon({ size = 24, color = '#FFFFFF', strokeWidth = 1.8, isFilled = false }: IconProps) {
     return (
-      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-        {parts.map(([path, kind]) => (
-          <Path
-            key={path}
-            d={path}
-            fill={kind === 'solid' || (kind === 'shape' && isFilled) ? color : 'none'}
-            stroke={kind === 'solid' ? 'none' : kind === 'hole' && isFilled ? '#000000' : color}
-            strokeWidth={strokeWidth}
-            strokeOpacity={kind === 'soft' ? 0.5 : 1}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ))}
-      </Svg>
+      <SignView
+        parts={parts}
+        tint={processColor(color)}
+        thickness={strokeWidth}
+        isFilled={isFilled}
+        style={{ width: size, height: size }}
+      />
     );
-  };
+  }
+  return Object.assign(DrawnIcon, { parts });
 }
 
 export const Home = icon(
@@ -197,6 +194,12 @@ export const Trash = icon(
   ['M10.2 11v5.2M13.8 11v5.2', 'soft'],
 );
 
+export const Hide = icon(
+  ['M3.4 12s3.2-5.9 8.6-5.9s8.6 5.9 8.6 5.9s-3.2 5.9-8.6 5.9S3.4 12 3.4 12Z'],
+  ['M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z', 'soft'],
+  ['M5.4 4.6l13.2 14.8'],
+);
+
 export const Pencil = icon(
   ['M4.3 19.7l1-4.5L15.7 4.8a2.47 2.47 0 0 1 3.5 3.5L8.8 18.7Z'],
   ['M13.5 7l3.5 3.5', 'soft'],
@@ -247,6 +250,30 @@ export const NoWifi = icon(
 export const Alert = icon(
   ['M3.3 12a8.7 8.7 0 1 0 17.4 0a8.7 8.7 0 1 0 -17.4 0Z'],
   ['M12 7.5v5.2M12 16.2h.01'],
+);
+
+/** Two stars with four rays: something has been made with care. */
+export const Sparkles = icon(
+  [
+    'M10.2 5.2c.7 4.2 2 5.6 6.2 6.3c-4.2.7-5.5 2.1-6.2 6.3c-.7-4.2-2-5.6-6.2-6.3c4.2-.7 5.5-2.1 6.2-6.3Z',
+    'shape',
+  ],
+  [
+    'M18.2 3.6c.3 1.9.9 2.5 2.6 2.8c-1.7.3-2.3.9-2.6 2.8c-.3-1.9-.9-2.5-2.6-2.8c1.7-.3 2.3-.9 2.6-2.8Z',
+    'solid',
+  ],
+  ['M17.6 16.4c.2 1.4.7 1.9 2 2.1c-1.3.2-1.8.7-2 2.1c-.2-1.4-.7-1.9-2-2.1c1.3-.2 1.8-.7 2-2.1Z', 'solid'],
+);
+
+export const Refresh = icon(['M19.2 14.6a7.65 7.65 0 1 1-1.8-8L20.4 9.4'], ['M20.4 4.6v4.8h-4.8']);
+
+export const Ban = icon(['M3.3 12a8.7 8.7 0 1 0 17.4 0a8.7 8.7 0 1 0 -17.4 0Z'], ['M5.9 5.9l12.2 12.2']);
+
+/** A sheet of paper with a list on it. */
+export const Paper = icon(
+  ['M13.4 3.4H7.6a2.2 2.2 0 0 0-2.2 2.2v12.8a2.2 2.2 0 0 0 2.2 2.2h8.8a2.2 2.2 0 0 0 2.2-2.2V8.6z'],
+  ['M13.4 3.4v5.2h5.2'],
+  ['M9 13h6M9 16.6h3.8', 'soft'],
 );
 
 export const Paste = icon(

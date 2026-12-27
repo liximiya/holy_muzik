@@ -1,11 +1,8 @@
-/// <reference types="node" />
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
-
-import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Track } from '@/providers/types';
+
+import { migrate, migrations, openDatabase } from './database';
 
 const state = vi.hoisted(() => ({ db: undefined as unknown, forgotten: [] as string[] }));
 vi.mock('@/db/client', () => ({
@@ -18,34 +15,10 @@ vi.mock('holy-player', () => ({
   default: { forgetPicture: async (uri: string) => void state.forgotten.push(uri) },
 }));
 
-const folder = new URL('../src/db/migrations/', import.meta.url);
-const migrations = readdirSync(folder)
-  .filter((name) => name.endsWith('.sql'))
-  .sort();
+let sqlite: ReturnType<typeof openDatabase>['sqlite'];
 
-let sqlite: DatabaseSync;
-
-function migrate(names: readonly string[]): void {
-  for (const name of names) {
-    for (const statement of readFileSync(new URL(name, folder), 'utf8').split('--> statement-breakpoint')) {
-      sqlite.exec(statement);
-    }
-  }
-}
-
-/** The real tables in memory, through the same drizzle queries as on the phone. */
 function open(): void {
-  sqlite = new DatabaseSync(':memory:');
-  state.db = drizzle(async (query, params, method) => {
-    const statement = sqlite.prepare(query);
-    if (method === 'run') {
-      statement.run(...params);
-      return { rows: [] };
-    }
-    statement.setReturnArrays(true);
-    const rows = statement.all(...params) as unknown as unknown[][];
-    return { rows: method === 'get' ? (rows[0] ?? []) : rows };
-  });
+  ({ sqlite, db: state.db } = openDatabase());
 }
 
 function song(id: string, more: Partial<Track> = {}): Track {
@@ -73,7 +46,7 @@ const letters = (text: string) => [...text].map((letter) => song(letter));
 describe('playlists', () => {
   beforeEach(() => {
     open();
-    migrate(migrations);
+    migrate(sqlite);
   });
 
   it('puts a song in the place of another one', async () => {
@@ -156,7 +129,7 @@ describe('playlists', () => {
 describe('joining playlists', () => {
   beforeEach(() => {
     open();
-    migrate(migrations);
+    migrate(sqlite);
     state.forgotten = [];
   });
 
@@ -197,13 +170,13 @@ describe('joining playlists', () => {
 describe('the database of the version before', () => {
   it('forgets covers taken from songs and keeps those of services', async () => {
     open();
-    migrate(migrations.slice(0, 2));
+    migrate(sqlite, migrations.slice(0, 2));
     sqlite.exec(`
       INSERT INTO playlists (title, artwork_url, created_at, updated_at) VALUES ('Mine', 'https://old.jpg', 1, 2);
       INSERT INTO playlists (title, artwork_url, created_at, updated_at, source, source_kind, source_id)
         VALUES ('Saved', 'https://service.jpg', 1, 1, 'spotify', 'playlist', '1');
     `);
-    migrate(migrations.slice(2));
+    migrate(sqlite, migrations.slice(2));
     expect((await library.allPlaylists()).map(({ artworkUrl }) => artworkUrl)).toEqual([
       null,
       'https://service.jpg',

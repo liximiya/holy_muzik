@@ -28,7 +28,7 @@ export function ChartCard({ tracks, title }: { tracks: readonly Track[]; title: 
   const { width } = useRoom();
   const card = width - (GUTTER - 6) * 2;
   const column = Math.min(WIDEST, card - PEEK);
-  // The rest of the columns are made when somebody starts to leaf.
+  // The rest of the columns are made when somebody starts to leaf, with a finger or with the arrows.
   const [isWhole, setWhole] = useState(false);
   const columns = Array.from({ length: isWhole ? COLUMNS : Math.ceil(card / column) + 1 }, (_, place) =>
     tracks.slice(place * IN_COLUMN, (place + 1) * IN_COLUMN),
@@ -51,6 +51,7 @@ export function ChartCard({ tracks, title }: { tracks: readonly Track[]; title: 
                 key={track.id}
                 track={track}
                 place={place * IN_COLUMN + index + 1}
+                onReach={() => setWhole(true)}
                 onPlay={() => void playTracks(tracks, place * IN_COLUMN + index, { title })}
               />
             ))}
@@ -61,17 +62,25 @@ export function ChartCard({ tracks, title }: { tracks: readonly Track[]; title: 
   );
 }
 
-function Place({ track, place, onPlay }: { track: Track; place: number; onPlay: () => void }) {
+interface PlaceProps {
+  track: Track;
+  place: number;
+  onReach: () => void;
+  onPlay: () => void;
+}
+
+function Place({ track, place, onReach, onPlay }: PlaceProps) {
   const t = useT();
   const isCurrent = usePlayer((state) => selectTrack(state)?.id === track.id);
   const openMenu = () => openSheet({ kind: 'track', track });
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${place}. ${track.title}, ${track.artist}`}
+      accessibilityLabel={`${place}. ${track.title}, ${artistName(track, t)}`}
       android_ripple={{ color: color.pressed }}
       onPress={isCurrent ? showCurrent : onPlay}
       onLongPress={openMenu}
+      onFocus={onReach}
       style={styles.row}
     >
       <Text style={styles.place} align="center">

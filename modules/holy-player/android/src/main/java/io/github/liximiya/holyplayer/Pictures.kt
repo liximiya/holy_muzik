@@ -89,12 +89,7 @@ internal object Pictures {
     options.inJustDecodeBounds = false
     options.inSampleSize = Integer.highestOneBit(maxOf(1, maxOf(options.outWidth, options.outHeight) / LARGEST))
     val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw IOException("Not a picture")
-    val turn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-      ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)
-    } else {
-      0
-    }
-    val degrees = when (turn) {
+    val degrees = when (ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) {
       ExifInterface.ORIENTATION_ROTATE_90 -> 90f
       ExifInterface.ORIENTATION_ROTATE_180 -> 180f
       ExifInterface.ORIENTATION_ROTATE_270 -> 270f
@@ -114,7 +109,8 @@ internal object Pictures {
     val square = minOf(place.width(), place.height())
     var cover = Bitmap.createBitmap(picture, place.left, place.top, square, square)
     if (square > COVER) cover = cover.scale(COVER, COVER)
-    val file = File(folder(context), "${UUID.randomUUID()}.jpg")
+    val folder = folders(context).first().apply { mkdirs() }
+    val file = File(folder, "${UUID.randomUUID()}.jpg")
     file.outputStream().use { cover.compress(Bitmap.CompressFormat.JPEG, 90, it) }
     return Uri.fromFile(file).toString()
   }
@@ -122,8 +118,9 @@ internal object Pictures {
   /** Only what has been made here is ever deleted. */
   fun forget(context: Context, uri: String) {
     val file = File(Uri.parse(uri).path ?: return)
-    if (file.parentFile?.canonicalFile == folder(context).canonicalFile) file.delete()
+    if (folders(context).any { it.canonicalFile == file.parentFile?.canonicalFile }) file.delete()
   }
 
-  private fun folder(context: Context) = File(context.filesDir, "covers").apply { mkdirs() }
+  /** Earlier versions kept them in the second one, together with the covers of downloaded songs. */
+  private fun folders(context: Context) = listOf("pictures", "covers").map { File(context.filesDir, it) }
 }

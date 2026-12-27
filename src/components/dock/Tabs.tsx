@@ -24,6 +24,8 @@ const TABS: readonly Tab[] = [
 ];
 
 const INSET = 5;
+/** Of the tabs one above another: a rounder glass would cut the longest of the names. */
+export const RAIL_CORNER = 28;
 
 interface Props {
   width: number;
@@ -69,11 +71,12 @@ export function Tabs({ width, height, isUpright }: Props) {
   const place = isUpright
     ? { width: width - INSET * 2, height: step }
     : { width: step, height: height - INSET * 2 };
+  const corner = isUpright ? RAIL_CORNER - INSET : size.tabs / 2 - INSET;
 
   return (
     <View accessibilityRole="tablist" style={[styles.row, isUpright && styles.column]}>
       <Animated.View style={[styles.drop, place, drop]} pointerEvents="none">
-        <Glass radius={(size.tabs - INSET * 2) / 2} milk={0.2} rim={0.75} />
+        <Glass radius={corner} milk={0.2} rim={0.75} />
       </Animated.View>
       {TABS.map(({ href, title, icon: TabIcon }, index) => {
         const isActive = index === active;
@@ -88,11 +91,11 @@ export function Tabs({ width, height, isUpright }: Props) {
               else if (isActive) pressTab(index);
               else router.navigate(href);
             }}
-            style={styles.tab}
+            style={[styles.tab, { borderRadius: corner }]}
           >
             <Animated.View style={[icons.icon, isActive ? icons.active : icons.inactive]}>
               <TabIcon size={25} color={color.text} isFilled={isActive} strokeWidth={isActive ? 2.1 : 1.8} />
-              <Text variant="micro" numberOfLines={1} maxFontSizeMultiplier={1.1}>
+              <Text variant="micro" numberOfLines={1} maxFontSizeMultiplier={isUpright ? 1 : 1.1}>
                 {t(title)}
               </Text>
             </Animated.View>

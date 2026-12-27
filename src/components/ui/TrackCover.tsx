@@ -11,15 +11,16 @@ type Props = Omit<ComponentProps<typeof Cover>, 'url' | 'spareUrl'> & { track: T
 
 /** The cover of a song. If the list came without it, it is looked up while the row is visible. */
 export function TrackCover(props: Props) {
-  return lacksArtwork(props.track) ? <FoundCover {...props} /> : <SongCover {...props} />;
+  if (lacksArtwork(props.track)) return <FoundCover {...props} />;
+  return <SongCover url={props.track.artworkUrl ?? null} {...props} />;
 }
 
-function FoundCover({ track, ...props }: Props) {
-  const { data } = useQuery(artworkQuery(track));
-  return <SongCover track={data ? { ...track, artworkUrl: data } : track} {...props} />;
+function FoundCover(props: Props) {
+  const { data = null, isPending } = useQuery(artworkQuery(props.track));
+  return <SongCover url={isPending ? undefined : data} {...props} />;
 }
 
-function SongCover({ track, ...props }: Props) {
+function SongCover({ track, ...props }: Props & Pick<ComponentProps<typeof Cover>, 'url'>) {
   const saved = useSavedCover(track.id);
-  return <Cover url={track.artworkUrl} spareUrl={saved} {...props} />;
+  return <Cover spareUrl={saved} {...props} />;
 }

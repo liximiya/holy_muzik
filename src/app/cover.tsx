@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
+import { useClosePage } from '@/hooks/useClosePage';
 import { errorKey, useT } from '@/i18n';
 import { showToast } from '@/lib/toast';
 import { setCover } from '@/services/playlists';
@@ -26,12 +27,20 @@ const DOUBLE_TAP = 2;
 /** The frame around the window is wide enough to darken any screen. */
 const FRAME = 2000;
 
-type Params = { playlistId: string; uri: string; width: string; height: string };
+type Params = {
+  /** What the cover is for: a playlist or a song of the phone. */
+  playlistId?: string;
+  trackId?: string;
+  uri: string;
+  width: string;
+  height: string;
+};
 
-/** The user cuts a square out of their picture: the cover of a playlist. */
+/** The user cuts a square out of their picture: a cover. */
 export default function CoverScreen() {
   const t = useT();
   const router = useRouter();
+  const close = useClosePage();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const params = useLocalSearchParams<Params>();
@@ -133,8 +142,12 @@ export default function CoverScreen() {
         place(tall, y.get()),
         cut,
       );
+      if (params.trackId) {
+        router.dismissTo({ pathname: '/song', params: { id: params.trackId, cover: picture } });
+        return;
+      }
       await setCover(Number(params.playlistId), picture);
-      router.back();
+      close();
     } catch (error) {
       setBusy(false);
       showToast({ key: errorKey(error) });

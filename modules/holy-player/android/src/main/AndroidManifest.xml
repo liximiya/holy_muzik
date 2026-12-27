@@ -10,6 +10,8 @@
   <!-- Only for the songs that are already on the phone; asked for when the user wants to see them. -->
   <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+  <!-- To delete such a song. Newer versions of Android ask the user themselves. -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
   <!-- New versions come from the page of releases, because the app is not in a store. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -27,7 +29,16 @@
     </intent>
   </queries>
 
-  <application android:appCategory="audio" android:banner="@drawable/holy_banner">
+  <!--
+    Android 10 has a new way to delete a song, but it takes the right to do it back a moment too early: the
+    song is forgotten and its file stays. The old way works there; later versions do not look at this.
+  -->
+  <application
+    android:appCategory="audio"
+    android:banner="@drawable/holy_banner"
+    android:dataExtractionRules="@xml/holy_backup_rules"
+    android:fullBackupContent="@xml/holy_backup_content"
+    android:requestLegacyExternalStorage="true">
     <service
       android:name=".PlaybackService"
       android:exported="true"

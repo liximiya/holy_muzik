@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 
@@ -9,6 +9,7 @@ import { Text } from '@/components/ui/Text';
 import { useT } from '@/i18n';
 import { device } from '@/lib/device';
 import type { Track } from '@/providers/types';
+import { useLyrics } from '@/services/lyrics';
 import { useVolume } from '@/services/player/volume';
 import { openness, releasePlayer, setOpen, usePlayerView } from '@/store/playerView';
 import { color, GUTTER } from '@/theme';
@@ -59,12 +60,23 @@ export function LandscapePlayer(props: Props) {
 
 type Column = Props & { handle: (edge: ReactNode) => ReactNode };
 
+/** Beside the cover are the words, or the queue: when it is asked for, and when there are no words. */
+function useSide(track: Track) {
+  const page = usePlayerView((state) => state.page);
+  const { lyrics, isLoading, error } = useLyrics(track);
+  const [isWordless, setWordless] = useState(false);
+  // What the last song has shown stays there while the words of this one are looked for.
+  const hasNoWords = isLoading ? isWordless : !error && !lyrics?.lines.length && !lyrics?.plain;
+  if (hasNoWords !== isWordless) setWordless(hasNoWords);
+  return page === 'queue' || (page === 'cover' && hasNoWords) ? 'queue' : 'words';
+}
+
 /** A television or a tablet: a large cover with its names under it. */
 function Tall({ track, isActive, layout, handle }: Column) {
   const { insets, full, hasVolume, paneWidth } = layout;
   const t = useT();
   const origin = useOrigin(track);
-  const isQueue = usePlayerView((state) => state.page === 'queue');
+  const isQueue = useSide(track) === 'queue';
   return (
     <View style={styles.panes}>
       <View style={{ width: paneWidth }}>
@@ -108,7 +120,7 @@ function Tall({ track, isActive, layout, handle }: Column) {
 function Low({ track, isActive, layout, handle }: Column) {
   const { insets, full, paneWidth } = layout;
   const t = useT();
-  const isQueue = usePlayerView((state) => state.page === 'queue');
+  const isQueue = useSide(track) === 'queue';
   return (
     <>
       {handle(
@@ -152,7 +164,7 @@ function PageButton({ isQueue }: { isQueue: boolean }) {
       icon={isQueue ? Lyrics : Queue}
       label={t(isQueue ? 'player.lyrics' : 'player.queue')}
       iconSize={25}
-      onPress={() => usePlayerView.setState({ page: isQueue ? 'cover' : 'queue' })}
+      onPress={() => usePlayerView.setState({ page: isQueue ? 'lyrics' : 'queue' })}
     />
   );
 }

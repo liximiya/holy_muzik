@@ -16,11 +16,12 @@ const WIDE = 600;
 /** Tabs any wider than this would be too far apart. */
 const TABS_WIDEST = 420;
 
-/** Of the three tabs when they stand one above another. */
+/** Of the three tabs when they stand one above another. The longest of their names has to fit in. */
 const UPRIGHT = 192;
+const RAIL = 78;
 
 /** What is done with several songs at once lies in one piece of glass, as large as the usual two. */
-const CHOICE = { height: size.mini + size.dockGap + size.tabs, widest: 520 };
+const CHOICE = { height: size.mini + size.dockGap + size.tabs, widest: 520, tallest: 452 };
 
 /**
  * What is left for a page of the width of the screen: something may be cut out of one side, and the
@@ -49,23 +50,27 @@ export function useDock() {
   const room = width - left - insets.right - size.dockSide;
   // Above the line of gestures, but not far from it; above the buttons with a little air.
   const bottom = Math.max(insets.bottom, 12) + (insets.bottom > 32 ? 4 : 0);
-  const choiceWidth = Math.min(CHOICE.widest, room);
-  const choice = { left: left + (room - choiceWidth) / 2, bottom, width: choiceWidth, height: CHOICE.height };
 
   if (isRail) {
-    const air = height - insets.top - bottom - UPRIGHT - size.dockGap - size.mini;
-    const top = insets.top + Math.max(4, air / 2);
-    const shown = bottom + (isChoosing ? CHOICE.height : 0);
+    const free = height - insets.top - bottom;
+    const top = insets.top + Math.max(4, (free - UPRIGHT - size.dockGap - size.mini) / 2);
+    const tall = Math.min(free, CHOICE.tallest);
+    const choice = { left, top: insets.top + (free - tall) / 2, width: RAIL, height: tall };
     return {
       isRail,
       isWide,
       bottom,
       choice,
-      tabs: { left, top, width: size.mini, height: UPRIGHT },
-      mini: { left, top: top + UPRIGHT + size.dockGap, width: size.mini, height: size.mini },
-      beside: size.dockSide * 2 + size.mini,
-      shown,
-      contentPadding: shown + 26,
+      tabs: { left, top, width: RAIL, height: UPRIGHT },
+      mini: {
+        left: left + (RAIL - size.mini) / 2,
+        top: top + UPRIGHT + size.dockGap,
+        width: size.mini,
+        height: size.mini,
+      },
+      beside: size.dockSide * 2 + RAIL,
+      shown: bottom,
+      contentPadding: bottom + 26,
     };
   }
 
@@ -81,6 +86,13 @@ export function useDock() {
     width: isWide ? room - tabsWidth - size.dockGap : room,
     height: size.mini,
     top: height - bottom - size.mini - (isWide ? 0 : size.tabs + size.dockGap),
+  };
+  const choiceWidth = Math.min(CHOICE.widest, room);
+  const choice = {
+    left: left + (room - choiceWidth) / 2,
+    top: height - bottom - CHOICE.height,
+    width: choiceWidth,
+    height: CHOICE.height,
   };
   const shown =
     bottom + (isChoosing || (hasPlayer && !isWide) ? CHOICE.height : Math.max(size.tabs, size.mini));

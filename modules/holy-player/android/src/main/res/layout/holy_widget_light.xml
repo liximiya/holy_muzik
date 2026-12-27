@@ -1,4 +1,12 @@
-<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:autoStart="true" android:flipInterval="2100" android:inAnimation="@anim/holy_light_in" android:outAnimation="@anim/holy_light_out">
-  <ImageView android:id="@+id/holy_widget_glow" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" />
-  <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" />
-</ViewFlipper>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent">
+  <ViewFlipper android:id="@+id/holy_widget_glows" android:layout_width="match_parent" android:layout_height="match_parent" android:autoStart="true" android:flipInterval="600000" android:inAnimation="@anim/holy_glow">
+    <ImageView android:id="@+id/holy_widget_glow" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
+  </ViewFlipper>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:weightSum="2200">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="367" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="346" android:orientation="horizontal" android:weightSum="2400">
+      <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="670" />
+      <ProgressBar android:id="@+id/holy_widget_spark" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1060" android:importantForAccessibility="no" android:indeterminateDrawable="@drawable/holy_spark" android:indeterminateOnly="true" android:maxWidth="200dp" android:maxHeight="80dp" android:minWidth="0dp" android:minHeight="0dp" />
+    </LinearLayout>
+  </LinearLayout>
+</FrameLayout>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { en } from '@/i18n/en';
-import { format, pluralForm } from '@/i18n/format';
+import { format, forTelevision, pluralForm } from '@/i18n/format';
 import { ru } from '@/i18n/ru';
 import { formatBytes, formatCount, formatTime } from '@/lib/format';
 
@@ -42,5 +42,20 @@ describe('numbers', () => {
       '8,3\u00A0млн',
     ]);
     expect([62_400, 230_527, 8_278_951].map((n) => formatCount(n, 'en'))).toEqual(['62.4K', '231K', '8.3M']);
+  });
+});
+
+describe('texts on a television', () => {
+  it('does not call it a phone, whatever the case of the word', () => {
+    expect(forTelevision('Эквалайзер телефона')).toBe('Эквалайзер телевизора');
+    expect(forTelevision('На телефоне нет музыки')).toBe('На телевизоре нет музыки');
+    expect(forTelevision('Phone equalizer')).toBe('TV equalizer');
+    expect(forTelevision('Keep the headphones on')).toBe('Keep the headphones on');
+  });
+
+  it('leaves no phone in any text', () => {
+    for (const text of [...Object.values(ru), ...Object.values(en)]) {
+      expect(forTelevision(text)).not.toMatch(/телефон|\bphone\b/i);
+    }
   });
 });

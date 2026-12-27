@@ -4,9 +4,10 @@ import { usePathname, useRouter } from 'expo-router';
 import { AddToEnd, Close, Merge, Pencil, Picture, PlayNext, Trash } from '@/components/ui/icons';
 import { MenuItem } from '@/components/ui/MenuItem';
 import { Text } from '@/components/ui/Text';
-import { allPlaylists, playlistById } from '@/db/library';
+import { playlistById } from '@/db/library';
 import { errorKey, useT } from '@/i18n';
 import { showToast } from '@/lib/toast';
+import { playlistsQuery } from '@/services/home';
 import { addToQueue, playNext } from '@/services/player/controller';
 import { chooseCover, removePlaylist, setCover } from '@/services/playlists';
 import { closeSheet, openSheet } from '@/store/sheet';
@@ -17,7 +18,7 @@ export function PlaylistMenu({ id, title }: { id: number; title: string }) {
   const t = useT();
   const router = useRouter();
   const path = usePathname();
-  const { data = [] } = useQuery({ queryKey: ['library', 'playlists'], queryFn: allPlaylists });
+  const { data = [] } = useQuery(playlistsQuery);
   const playlist = data.find((one) => one.id === id);
   const isEmpty = !playlist?.trackCount;
 

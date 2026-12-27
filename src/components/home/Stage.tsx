@@ -11,12 +11,16 @@ import Animated, {
 
 import { Aura } from '@/components/ui/Aura';
 import { Halo } from '@/components/ui/Halo';
-import { favouriteArtists, likedTracks } from '@/db/library';
+import { useFavourites } from '@/hooks/useFavourites';
 import { useFromUI } from '@/hooks/useFromUI';
+import { useInTurn } from '@/hooks/useInTurn';
 import { useRoom } from '@/hooks/useDock';
+import { useSides } from '@/hooks/useSides';
 import { useT } from '@/i18n';
 import { artworkAt } from '@/lib/artwork';
+import { device } from '@/lib/device';
 import type { Track } from '@/providers/types';
+import { newestLikesQuery } from '@/services/home';
 import { playStream, togglePlay } from '@/services/player/controller';
 import { useLook } from '@/services/player/look';
 import { usePlayer } from '@/store/player';
@@ -28,7 +32,11 @@ import { StageCard, type StageItem } from './StageCard';
 const GAP = 14;
 /** From this width the cards stand in a row from the left edge. */
 const WIDE = 600;
+/** On a low screen a card is wider than it is tall: there must be room for its words. */
+const LOW_CARD = 300;
 const DISCS = 7;
+/** Two empty lines: when the words come, nothing will move. */
+const UNKNOWN = '\u00a0\n\u00a0';
 
 interface Props {
   /** Everything after the stream. */
@@ -47,9 +55,12 @@ export function Stage({ items, songs, isActive, onShow }: Props) {
   const router = useRouter();
   const { width, height } = useRoom();
   const cardHeight = Math.max(232, Math.min(420, height * 0.47));
-  const cardWidth = Math.max(210, Math.min(width - 72, cardHeight * 0.82, 344));
+  const cardWidth = Math.min(width - 72, Math.max(LOW_CARD, cardHeight * 0.82), 344);
   const side = width >= WIDE ? GUTTER : (width - cardWidth) / 2;
   const step = cardWidth + GAP;
+  /** So many cards after the first one are seen whole. */
+  const beside = Math.max(0, (width - side * 2 - cardWidth) / step);
+  const sides = useSides();
 
   const scroll = useAnimatedRef<Animated.ScrollView>();
   const offset = useScrollOffset(scroll);
@@ -59,7 +70,8 @@ export function Stage({ items, songs, isActive, onShow }: Props) {
   useAnimatedReaction(
     () => Math.round(at.get()),
     (now, before) => {
-      if (before !== null && now !== before) report(now);
+      // The arrows of a remote choose the card themselves.
+      if (before !== null && now !== before && !device.isTv) report(now);
     },
     [report],
   );
@@ -67,11 +79,7 @@ export function Stage({ items, songs, isActive, onShow }: Props) {
   useEffect(() => onShow(picture), [onShow, picture]);
 
   const isStream = usePlayer((state) => state.isStream && state.wantsToPlay);
-  const { data: artists } = useQuery({
-    queryKey: ['library', 'history', 'artists', 3],
-    queryFn: () => favouriteArtists(3),
-  });
-  const near = artists?.map(({ name }) => name).join(', ');
+  const near = useFavourites()?.slice(0, 3).join(', ');
   const start = async () => {
     if (usePlayer.getState().isStream) await togglePlay();
     else await playStream(t('home.stream'));
@@ -80,13 +88,26 @@ export function Stage({ items, songs, isActive, onShow }: Props) {
     key: 'stream',
     kind: t('stage.stream'),
     title: t('home.stream'),
-    subtitle: near ? t('home.streamNear', { names: near }) : t('home.streamNew'),
+    subtitle:
+      near === undefined ? UNKNOWN : near ? t('home.streamNear', { names: near }) : t('home.streamNew'),
     isPlaying: isStream,
     onOpen: () => router.push('/history'),
     onPlay: start,
   };
 
-  const size = { width: cardWidth, height: cardHeight };
+  // The first one looks out from behind the stream. The others are needed when the row is pulled.
+  const isTurnOf = useInTurn(
+    items.map(({ key }) => key),
+    Math.ceil(beside + 0.5),
+  );
+  const card = (index: number) => ({
+    index,
+    at,
+    beside,
+    width: cardWidth,
+    height: cardHeight,
+    onReach: device.isTv ? () => setShown(index) : undefined,
+  });
   return (
     <Animated.ScrollView
       ref={scroll}
@@ -94,14 +115,22 @@ export function Stage({ items, songs, isActive, onShow }: Props) {
       showsHorizontalScrollIndicator={false}
       snapToInterval={step}
       decelerationRate="fast"
-      contentContainerStyle={[styles.row, { paddingHorizontal: side }]}
+      style={{ marginLeft: -sides.left, marginRight: -sides.right }}
+      contentContainerStyle={[
+        styles.row,
+        { paddingLeft: side + sides.left, paddingRight: side + sides.right },
+      ]}
     >
-      <StageCard item={stream} index={0} at={at} {...size}>
-        <Orbit songs={songs} isActive={isActive && shown === 0} {...size} />
+      <StageCard item={stream} {...card(0)}>
+        <Orbit songs={songs} isActive={isActive && shown === 0} width={cardWidth} height={cardHeight} />
       </StageCard>
-      {items.map((item, index) => (
-        <StageCard key={item.key} item={item} index={index + 1} at={at} {...size} />
-      ))}
+      {items.map((item, index) =>
+        isTurnOf(item.key) ? (
+          <StageCard key={item.key} item={item} {...card(index + 1)} />
+        ) : (
+          <View key={item.key} style={{ width: cardWidth, height: cardHeight }} />
+        ),
+      )}
     </Animated.ScrollView>
   );
 }
@@ -122,10 +151,7 @@ function Orbit({
   const isPlaying = usePlayer((state) => state.wantsToPlay);
   const isFocused = useIsFocused();
   const isCovered = usePlayerView((state) => state.isVisible);
-  const { data: liked } = useQuery({
-    queryKey: ['library', 'likes', 'newest'],
-    queryFn: () => likedTracks(40),
-  });
+  const { data: liked } = useQuery(newestLikesQuery);
   const covers = useMemo(() => {
     const urls = [...(liked ?? []), ...songs].flatMap(({ artworkUrl }) =>
       artworkUrl ? (artworkAt(artworkUrl, 160) ?? []) : [],

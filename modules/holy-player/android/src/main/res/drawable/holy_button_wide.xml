@@ -1,0 +1,2 @@
+<!-- The same button with a border around it that also feels the finger. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/holy_button" android:inset="8dp" />

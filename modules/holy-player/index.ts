@@ -50,6 +50,16 @@ export interface NativeStream {
   gain?: number;
 }
 
+export interface HeardLines {
+  /**
+   * How probable it is that somebody begins to sing a line, fifty times a second: logarithms of the
+   * odds in steps of 1/16.
+   */
+  lines: Uint8Array;
+  /** The song was heard to its end, and not only as far as it has been loaded. */
+  isWhole: boolean;
+}
+
 export interface DownloadInfo {
   id: string;
   status: 'queued' | 'active' | 'done' | 'failed' | 'removing' | 'removed';
@@ -122,8 +132,8 @@ type HolyPlayerEvents = {
   onResolve: (request: ResolveRequest) => void;
   /** No service has this track; the player has moved on. */
   onTrackFailed: (event: { trackId: string; code: string; message: string }) => void;
-  /** The heart in the notification was pressed. */
-  onLike: () => void;
+  /** The heart in the notification or in a widget was pressed. */
+  onLike: (event: { trackId: string; isLiked: boolean }) => void;
   /** The repeat button in the notification or in a widget was pressed. */
   onRepeat: (event: { mode: 'off' | 'one' | 'all' }) => void;
   onVolume: (event: { volume: number }) => void;
@@ -134,6 +144,8 @@ type HolyPlayerEvents = {
   onUpdate: (event: { part: number }) => void;
   /** The phone does not keep up with what is drawn; see `watchSmoothness`. */
   onHeavy: () => void;
+  /** The phone has reached the internet again after a time without it. */
+  onInternet: () => void;
 };
 
 /** Lists of tracks are passed as JSON strings: for long queues it is much faster than objects. */
@@ -152,7 +164,9 @@ declare class HolyPlayerModule extends NativeModule<HolyPlayerEvents> {
   seekTo(positionMs: number): Promise<void>;
   setRepeat(mode: 'off' | 'one' | 'all'): Promise<void>;
   setSleepTimer(delayMs: number, atEndOfTrack: boolean): Promise<void>;
-  setLiked(liked: boolean): Promise<void>;
+  /** Another name or cover for a song in the queue; JSON of an array of tracks. */
+  describe(tracks: string): Promise<void>;
+  setLiked(trackId: string, liked: boolean): Promise<void>;
   /** For a track queued or downloaded without a cover. Does not interrupt the sound. */
   setCover(trackId: string, url: string): Promise<void>;
   /** Words for the widgets: JSON of `[[ms, "line"], …]`. Ignored if the song has already changed. */
@@ -173,23 +187,31 @@ declare class HolyPlayerModule extends NativeModule<HolyPlayerEvents> {
   reject(requestId: number, code: string, message: string): Promise<void>;
 
   download(tracks: string): Promise<void>;
-  removeDownloads(ids: string[]): Promise<void>;
+  /** For songs that are still coming. */
+  cancelDownloads(ids: string[]): Promise<void>;
+  /** For songs that are there, or have failed. Resolves when their files are gone. */
+  deleteDownloads(ids: string[]): Promise<void>;
   getDownloads(): Promise<DownloadInfo[]>;
   getStorage(): Promise<{ cache: number; downloads: number }>;
   clearCache(): Promise<void>;
 
   analyseArtwork(url: string): Promise<ArtworkLook>;
+  /**
+   * Listens to a song as far as it is on the phone. Null if there is too little of it yet, or if it
+   * cannot be heard at all. Takes seconds.
+   */
+  hearLines(trackId: string): Promise<HeardLines | null>;
   /** JSON of `DeviceSong[]`, newest first. Needs the permission to read audio files. */
   getDeviceMusic(): Promise<string>;
+  /** Deletes the files themselves and answers with the ids of those that are gone. Android asks the user first. */
+  deleteDeviceMusic(ids: string[]): Promise<string[]>;
   /** False until the user has allowed this app to install others, which is needed to update it. */
   mayInstallUpdates(): boolean;
-  /** Opens the page of the phone's settings where it is allowed. */
-  askToInstallUpdates(): void;
   /** Returns the path of the file, checked against `sha256` and the signature of this very app. */
   downloadUpdate(url: string, sha256: string | null): Promise<string>;
   cancelUpdate(): void;
-  /** Android asks the user once more and restarts the app. */
-  installUpdate(path: string): Promise<void>;
+  /** Android asks the user once more and closes the app to replace it. False if the user has said no. */
+  installUpdate(path: string): Promise<boolean>;
   /** Lets the user choose a picture. Null if they have changed their mind. */
   pickPicture(): Promise<PickedPicture | null>;
   /** Cuts a square out of a picked picture, in its own points, and keeps it. Returns its address. */
@@ -209,7 +231,20 @@ declare class HolyPlayerModule extends NativeModule<HolyPlayerEvents> {
     init: NativeHttpInit,
   ): Promise<{ status: number; url: string; body: string }>;
   httpCancel(id: number): void;
+  /** A pause that is over in time with the screen off too, unlike `setTimeout`. */
+  wait(ms: number): Promise<void>;
+  /** False if the phone is connected to nothing at all. */
+  isOnline(): boolean;
+  /** False also if the network it is connected to leads nowhere. */
+  hasInternet(): boolean;
   getDevice(): DeviceInfo;
+  /** The app is drawn and may be shown. Returns false if there is no intro that will do it. */
+  leaveIntro(): boolean;
+  /** Whether the intro plays the next time the app is opened. */
+  setIntro(isWanted: boolean): void;
+  /** The view with this number gives in under a finger, down to `scale`, and comes back with `rise`. */
+  sink(tag: number, scale: number): void;
+  rise(tag: number): void;
   /** Counts pictures that are late, and says `onHeavy` when there are too many for long. */
   watchSmoothness(isWanted: boolean): void;
   /** The text the app was opened with by "Share", once. */
@@ -271,15 +306,22 @@ export const FIRST = 'first';
 export interface ZoneViewProps extends ViewProps {
   /** Something covers it: the arrows of a remote cannot get in, and later they stand where they were. */
   isShut?: boolean;
+  /** It stands beside a page: one comes to it by going left, and it never calls anybody. */
+  isAside?: boolean;
 }
 
 /** A part of the screen. `GlassTargetView` and `RevealView` are such parts too. */
 export const ZoneView = requireNativeView<ZoneViewProps>('HolyPlayer', 'HolyZone');
 
+interface ArrowsViewProps extends ViewProps {
+  /** Goes up and down, and only after it has been taken with the middle button of the remote. */
+  isCarried?: boolean;
+  onStep: (event: { nativeEvent: { by: number } }) => void;
+  onTake?: (event: { nativeEvent: { isTaken: boolean } }) => void;
+}
+
 /** Takes the arrows to the left and to the right, more than one step at a time if they are held. */
-export const ArrowsView = requireNativeView<
-  ViewProps & { onStep: (event: { nativeEvent: { by: number } }) => void }
->('HolyPlayer', 'HolyArrows');
+export const ArrowsView = requireNativeView<ArrowsViewProps>('HolyPlayer', 'HolyArrows');
 
 /** What can be seen through a `GlassView` that stands beside it (or beside a parent of the glass). */
 export const GlassTargetView = requireNativeView<ZoneViewProps>('HolyPlayer', 'HolyGlassTarget');
@@ -307,11 +349,63 @@ export const BarsView = requireNativeView<ViewProps & { isMoving: boolean; barHe
   'HolyBars',
 );
 
-/** Its contents melt away within so many points from the upper and the lower edge. */
-export const MeltView = requireNativeView<ViewProps & { fromTop: number; fromBottom: number }>(
-  'HolyPlayer',
-  'HolyMelt',
-);
+/** Fades in once, when it comes to the screen. */
+export interface AppearViewProps extends ViewProps {
+  /** How far from its place it starts, in points. */
+  fromX: number;
+  fromY: number;
+  /** In milliseconds. With no duration it is simply there. */
+  duration: number;
+  delay: number;
+}
+
+export const AppearView = requireNativeView<AppearViewProps>('HolyPlayer', 'HolyAppear');
+
+/** An icon as wide as it is high, drawn on a square of 24 points. */
+export interface SignViewProps extends ViewProps {
+  /**
+   * Its parts, one on each line: a word and a path of SVG. A `line` is drawn, a `soft` one only half as
+   * strongly, a `solid` is filled, a `shape` is both if the icon `isFilled`, and then a `hole` is cut out of it.
+   */
+  parts: string;
+  tint: ProcessedColorValue | null | undefined;
+  thickness: number;
+  isFilled: boolean;
+}
+
+export const SignView = requireNativeView<SignViewProps>('HolyPlayer', 'HolySign');
+
+/** A cover, as large as it is told by its style. Of the addresses the first is shown that opens. */
+export interface CoverViewProps extends ViewProps {
+  source: string | null | undefined;
+  spare: string | null | undefined;
+  /** A smaller copy, most likely already loaded, for as long as the sharp one is on its way. */
+  preview: string | undefined;
+  /** `parts` of an icon that stands there if there is no picture. */
+  sign: string | undefined;
+  /** In points. */
+  corner: number;
+}
+
+export const CoverView = requireNativeView<CoverViewProps>('HolyPlayer', 'HolyCover');
+
+/** The picture of a card, which melts towards the words at the bottom. */
+export interface PictureViewProps extends ViewProps {
+  source: string | undefined;
+  /** The colour of the glass the words are written on. */
+  surface: ProcessedColorValue | null | undefined;
+}
+
+export const PictureView = requireNativeView<PictureViewProps>('HolyPlayer', 'HolyPicture');
+
+interface MeltViewProps extends ViewProps {
+  fromTop: number;
+  fromBottom: number;
+  fromLeft?: number;
+}
+
+/** Its contents melt away within so many points from the edges. */
+export const MeltView = requireNativeView<MeltViewProps>('HolyPlayer', 'HolyMelt');
 
 /**
  * The colour of the page once more, over the upper edge of what scrolls: that melts away under it

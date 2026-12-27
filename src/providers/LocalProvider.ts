@@ -31,6 +31,22 @@ export function describeSong(song: PhoneSong): Track {
   };
 }
 
+/** What the user has written about a song themselves. `null` is what the file says. */
+export interface OwnWords {
+  title: string | null;
+  artist: string | null;
+  ownCover: string | null;
+}
+
+export function inOwnWords(track: Track, { title, artist, ownCover }: OwnWords): Track {
+  return {
+    ...track,
+    title: title ?? track.title,
+    artist: artist ?? track.artist,
+    artworkUrl: ownCover ?? track.artworkUrl,
+  };
+}
+
 /** Music that is already on the phone: its own files and the downloads. Nothing is sent anywhere. */
 export class LocalProvider implements IMusicProvider {
   readonly id = 'local' as const;

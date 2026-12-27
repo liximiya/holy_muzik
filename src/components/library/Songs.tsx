@@ -25,8 +25,8 @@ interface Props {
   hint: string;
   /** A button for whoever has nothing here yet. */
   action?: ReactNode;
-  /** Whether these songs may still have to be saved on the phone. */
-  canDownload?: boolean;
+  /** Whether there is a button that saves all of them on the phone. */
+  canDownload?: boolean | 'missing';
 }
 
 /** Songs the user has gathered: liked or saved on the phone. */
@@ -49,12 +49,14 @@ export function SongList({
   tracks,
   title,
   empty,
+  footer,
   canDownload = false,
 }: {
   tracks: readonly Track[] | undefined;
   title: string;
   empty: ReactElement;
-  canDownload?: boolean;
+  footer?: ReactElement;
+  canDownload?: Props['canDownload'];
 }) {
   const t = useT();
   const first = tracks?.[0];
@@ -81,11 +83,12 @@ export function SongList({
             tint={tint?.halo}
             note={t('common.tracks', { count: tracks.length })}
           >
-            {canDownload && <DownloadAll tracks={tracks} />}
+            {canDownload && <DownloadAll tracks={tracks} isForMissing={canDownload === 'missing'} />}
           </PlayRow>
         ) : null
       }
       ListEmptyComponent={empty}
+      ListFooterComponent={footer}
       renderItem={({ item, index }) => (
         <TrackRow track={item} index={index} onPress={onPress} onChoose={onChoose} />
       )}

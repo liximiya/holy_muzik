@@ -14,7 +14,7 @@ import { toggleChosen, useChoice } from '@/store/choice';
 import { useDownloadStatus } from '@/store/downloads';
 import { selectTrack, usePlayer } from '@/store/player';
 import { openSheet } from '@/store/sheet';
-import { color, GUTTER, radius, size } from '@/theme';
+import { color, GUTTER, radius, semibold, size } from '@/theme';
 
 interface Props {
   track: Track;
@@ -36,7 +36,7 @@ export const TrackRow = memo(function TrackRow({ track, index, onPress, onChoose
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${track.title}, ${track.artist}`}
+      accessibilityLabel={`${track.title}, ${artistName(track, t)}`}
       accessibilityState={isChoosing ? { checked: isChosen } : { selected: isCurrent }}
       android_ripple={{ color: color.pressed }}
       onPress={() => {
@@ -45,8 +45,9 @@ export const TrackRow = memo(function TrackRow({ track, index, onPress, onChoose
         else onPress(index);
       }}
       onLongPress={() => onChoose(index)}
-      style={[styles.row, isChosen && styles.chosen]}
+      style={styles.row}
     >
+      {isChosen && <View style={styles.plate} />}
       <View>
         <TrackCover track={track} size={size.cover} />
         {isCurrent && <PlayingBars size={size.cover} radius={radius.cover} />}
@@ -90,9 +91,18 @@ const styles = StyleSheet.create({
     paddingLeft: GUTTER,
     paddingRight: 6,
   },
-  chosen: { backgroundColor: 'rgba(255,255,255,0.1)' },
+  // Of a chosen one.
+  plate: {
+    position: 'absolute',
+    left: GUTTER - 12,
+    right: GUTTER - 12,
+    top: 1,
+    bottom: 1,
+    borderRadius: radius.control,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
   names: { flex: 1, gap: 2 },
-  title: { fontWeight: '600' },
+  title: { fontWeight: semibold },
   details: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   artist: { flexShrink: 1 },
 });

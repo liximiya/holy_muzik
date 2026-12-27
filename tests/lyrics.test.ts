@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseLrc, stretchLrc } from '@/services/lyrics/lrc';
-import { pick, readings } from '@/services/lyrics/lrclib';
+import { pick, readings } from '@/services/lyrics/choose';
+import { parseLrc, moveLrc } from '@/services/lyrics/lrc';
 import { agree, isSingable, timingOf } from '@/services/lyrics/timing';
 
 const song = (artist: string, title: string, seconds: number) => ({
@@ -24,9 +24,9 @@ describe('readings', () => {
     expect(second).toMatchObject({ artist: 'TheWeekndVEVO', title: 'The Weeknd - Starboy' });
   });
   it('leaves the main artist', () => {
-    expect(readings(song('MACAN & Jakone', 'Темнота друг молодежи (feat. X)', 170))).toEqual([
-      song('MACAN', 'Темнота друг молодежи', 170),
-    ]);
+    const found = readings(song('MACAN & Jakone', 'Темнота друг молодежи (feat. X)', 170));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject(song('MACAN', 'Темнота друг молодежи', 170));
   });
 });
 
@@ -49,6 +49,22 @@ describe('pick', () => {
     const found = pick(song('MACAN', 'Май (slowed)', 240), [row('MACAN', 'Май', 200, LINE)]);
     expect(found?.synced).toBe('[00:12.000] line');
     expect(pick(song('MACAN', 'Май', 240), [row('MACAN', 'Май', 200, LINE)])?.synced).toBeNull();
+  });
+  it('takes the mean of rounded lengths, and not the words of another edit', () => {
+    const wanted = song('MACAN', 'Май (sped up)', 100);
+    const rows = [
+      row('MACAN', 'Май', 124, LINE),
+      row('MACAN', 'Май', 125, LINE),
+      row('MACAN', 'Май', 126, LINE),
+      row('MACAN', 'Май', 180, '[00:50.00] line'),
+    ];
+    expect(pick(wanted, rows)?.synced).toBe('[00:08.000] line');
+  });
+  it('remembers that the song is faster after its title has been cleaned', () => {
+    const [wanted] = readings(song('Theroux, venexide', 'пойдем со мною (sped up)', 125));
+    const found = pick(wanted!, [row('vers1zee, theroux', 'пойдем со мною', 156.25, LINE)]);
+    expect(wanted!.title).toBe('пойдем со мною');
+    expect(found).toMatchObject({ synced: '[00:08.000] line', isStretched: true });
   });
 });
 
@@ -73,17 +89,17 @@ describe('vote', () => {
       by(277.4, sung(9.2)),
       by(275, sung(9.5)),
     ]);
-    expect(found).toMatchObject({ synced: sung(9.3), isSure: true });
+    expect(found).toMatchObject({ synced: sung(9.3), others: [{ synced: careless }] });
   });
-  it('is not sure if there is one text only, or if as many say something else', () => {
-    expect(pick(wanted, [by(276, sung(9))])).toMatchObject({ synced: sung(9), isSure: false });
+  it('keeps one text of every other opinion', () => {
+    expect(pick(wanted, [by(276, sung(9))])).toMatchObject({ synced: sung(9), others: [] });
     const halves = [by(276, sung(9)), by(276, sung(9.1)), by(276, sung(10.6)), by(276, sung(10.7))];
-    expect(pick(wanted, halves)?.isSure).toBe(false);
+    expect(pick(wanted, halves)).toMatchObject({ synced: sung(9), others: [{ synced: sung(10.6) }] });
   });
   it('does not let another edit outvote the right one, however many have added it', () => {
     const edit = Array.from({ length: 12 }, () => by(190, sung(1)));
     const found = pick(wanted, [...edit, by(276, sung(18)), by(277, sung(18.2))]);
-    expect(found).toMatchObject({ synced: sung(18), isSure: true });
+    expect(found).toMatchObject({ synced: sung(18), others: [] });
   });
   it('throws away what nobody could sing', () => {
     expect(pick(wanted, [by(276, sung(9, 0.5))])).toMatchObject({ synced: null, plain: 'words' });
@@ -100,7 +116,10 @@ describe('vote', () => {
 });
 
 it('moves the timestamps', () => {
-  expect(parseLrc(stretchLrc('[01:00.50][02:00.00] line', 0.5)).map(({ timeMs }) => timeMs)).toEqual([
-    0, 30_250, 60_000,
-  ]);
+  const times = (ratio: number, shiftMs?: number) =>
+    parseLrc(moveLrc('[00:04.00][01:00.50] line', ratio, shiftMs)).map(({ timeMs }) => timeMs);
+  expect(times(1)).toEqual([4000, 60_500]);
+  expect(times(0.5)).toEqual([2000, 30_250]);
+  expect(times(0.5, 100)).toEqual([2100, 30_350]);
+  expect(times(1, -4500)).toEqual([0, 56_000]);
 });

@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
 import { useT } from '@/i18n';
+import { wait } from '@/lib/wait';
 import { closeSheet, type Question } from '@/store/sheet';
 
 import { sheetStyles } from './styles';
@@ -24,7 +25,8 @@ export function QuestionSheet({ title, note, action, onAgree }: Question) {
           title={action}
           onPress={() => {
             closeSheet();
-            onAgree();
+            // The sheet leaves at once, however much work there is.
+            void wait(0).then(onAgree);
           }}
           style={styles.answer}
         />

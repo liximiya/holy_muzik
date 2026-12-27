@@ -42,6 +42,13 @@ const join = (group: Run[] | undefined): string | undefined =>
     .join('')
     .trim() || undefined;
 
+/**
+ * Several artists are separate links with a sign between them, and a name with such a sign of its
+ * own is one link: «PHARAOH & Boulevard Depo» are two, «Miyagi & Эндшпиль» are one.
+ */
+const joinArtists = (group: Run[] | undefined): string | undefined =>
+  join(group?.map((run) => (run.browseId || !/^\s*(?:&|,|and|и)\s*$/.test(run.text) ? run : { text: ', ' })));
+
 const DURATION = /^(\d+:)?\d{1,2}:\d{2}$/;
 
 export function parseDuration(text: string | undefined): number {
@@ -100,7 +107,7 @@ export function parseRow(row: unknown, defaults: RowDefaults = {}): Track | null
     if (DURATION.test(text)) duration = text;
     else if (count !== undefined) plays = count;
     else if (group.some((run) => run.browseId?.startsWith('MPREb_'))) album = text;
-    else if (!artist && !/^(Song|Video|Episode)$/.test(text)) artist = text;
+    else if (!artist && !/^(Song|Video|Episode)$/.test(text)) artist = joinArtists(group);
   }
   artist ??= defaults.artist;
   if (!artist) return null;
@@ -130,7 +137,7 @@ export function parseQueueRow(row: unknown): Track | null {
   const videoId = str(at(row, 'videoId'));
   const title = textOf(at(row, 'title'));
   const [artists, second] = groupsOf(at(row, 'longBylineText'));
-  const artist = join(artists);
+  const artist = joinArtists(artists);
   if (!videoId || !title || !artist) return null;
   const album = second?.some((run) => run.browseId?.startsWith('MPREb_')) ? join(second) : undefined;
   return {

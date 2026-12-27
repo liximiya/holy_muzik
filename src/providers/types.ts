@@ -97,6 +97,16 @@ export interface ArtistProfile {
   similar: CollectionSummary[];
 }
 
+/** An artist a service puts next to another one. */
+export interface SimilarArtist {
+  source: SourceId;
+  sourceId: string;
+  name: string;
+  /** In the words of the service: `rusrap`, `metal`. Empty if it does not tell. */
+  genres: string[];
+  artworkUrl?: string;
+}
+
 /** What a pasted link points to. */
 export type LinkTarget =
   { type: 'track'; source: SourceId; sourceId: string } | { type: 'collection'; ref: CollectionRef };
@@ -156,6 +166,15 @@ export interface IMusicProvider {
   getCollection?(ref: CollectionRef, signal?: AbortSignal): Promise<Collection>;
 
   getArtist?(sourceId: string, signal?: AbortSignal): Promise<ArtistProfile>;
+
+  /** Artists listened to by the same people, the closest first. */
+  getSimilarArtists?(artistId: string, signal?: AbortSignal): Promise<SimilarArtist[]>;
+
+  /** The best known songs of an artist. */
+  getHits?(artistId: string, limit: number, signal?: AbortSignal): Promise<Track[]>;
+
+  /** The last albums and singles of an artist, the newest first. */
+  getLatest?(artistId: string, limit: number, signal?: AbortSignal): Promise<Release[]>;
 
   /**
    * Everything a listener of this service has liked, the newest first. `profile` is what they

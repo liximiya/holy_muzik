@@ -28,11 +28,12 @@ import org.json.JSONObject
 internal class Offline(private val context: Context, database: DatabaseProvider) {
   /** How to read each finished download. */
   private val index = context.getSharedPreferences("holy_offline", Context.MODE_PRIVATE)
+  private val downloads = DefaultDownloadIndex(database)
   private val covers = File(context.filesDir, "covers").apply { mkdirs() }
 
   val cache = SimpleCache(File(context.filesDir, "offline"), NoOpCacheEvictor(), database)
 
-  val manager = DownloadManager(context, DefaultDownloadIndex(database), ::ResolvingDownloader).apply {
+  val manager = DownloadManager(context, downloads, ::ResolvingDownloader).apply {
     maxParallelDownloads = 2
     minRetryCount = 4
   }
@@ -56,6 +57,23 @@ internal class Offline(private val context: Context, database: DatabaseProvider)
       }
     }
     return all
+  }
+
+  /**
+   * Deletes songs that have been loaded or have failed, any number of them: the manager would write down
+   * and tell about every single one. Those it is still busy with are given back. Works with the disk.
+   */
+  fun delete(ids: List<String>): List<String> {
+    val (finished, busy) = ids.mapNotNull(downloads::getDownload).partition { it.isTerminalState }
+    val gone = finished.mapTo(HashSet()) { it.request.id }
+    // If this is interrupted, the list still has them, and they are deleted at the next start of the app.
+    cache.keys.filter { it.substringBefore('/') in gone }.forEach(cache::removeResource)
+    index.edit().apply { gone.forEach(::remove) }.apply()
+    for (id in gone) {
+      coverFile(id).delete()
+      downloads.removeDownload(id)
+    }
+    return busy.map { it.request.id }
   }
 
   fun describe(download: Download): Map<String, Any?> = mapOf(

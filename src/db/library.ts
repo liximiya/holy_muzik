@@ -1,6 +1,23 @@
-import { and, asc, between, count, desc, eq, gte, inArray, isNull, max, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  between,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  max,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 
-import { artistKey, mainArtist, splitArtists } from '@/providers/matching';
+import { wait } from '@/lib/wait';
+import { artistKey, namesOf } from '@/providers/matching';
 import type { CollectionRef, SourceId, Track } from '@/providers/types';
 
 import { db } from './client';
@@ -35,13 +52,13 @@ const BATCH = 80;
 const MANY = 500;
 
 /** In parts that fit into one query. */
-function idsOf(ids: readonly string[]): string[][] {
+export function idsOf(ids: readonly string[], size = MANY): string[][] {
   const parts: string[][] = [];
-  for (let i = 0; i < ids.length; i += MANY) parts.push(ids.slice(i, i + MANY));
+  for (let i = 0; i < ids.length; i += size) parts.push(ids.slice(i, i + size));
   return parts;
 }
 
-function toTrack(row: TrackRow): Track {
+export function toTrack(row: TrackRow): Track {
   return {
     id: row.id,
     source: row.source,
@@ -55,8 +72,10 @@ function toTrack(row: TrackRow): Track {
   };
 }
 
+/** Thousands of songs come at once from another player. Between two parts the app answers to the finger. */
 export async function saveTracks(items: readonly Track[]): Promise<void> {
   for (let i = 0; i < items.length; i += BATCH) {
+    if (i > 0) await wait(0);
     await db
       .insert(tracks)
       .values(
@@ -84,6 +103,29 @@ export async function saveTracks(items: readonly Track[]): Promise<void> {
         },
       });
   }
+}
+
+/** A song the user has already come across. */
+export async function savedTrack(id: string): Promise<Track | undefined> {
+  const [row] = await db.select().from(tracks).where(eq(tracks.id, id));
+  return row && toTrack(row);
+}
+
+/** The same for many songs, in the given order. */
+export async function savedTracks(all: readonly string[]): Promise<Track[]> {
+  const found = new Map<string, Track>();
+  for (const ids of idsOf(all)) {
+    if (found.size > 0) await wait(0);
+    for (const row of await db.select().from(tracks).where(inArray(tracks.id, ids))) {
+      found.set(row.id, toTrack(row));
+    }
+  }
+  return all.flatMap((id) => found.get(id) ?? []);
+}
+
+/** How many songs the user has ever come across. */
+export async function countTracks(): Promise<number> {
+  return (await db.select({ songs: count() }).from(tracks))[0]?.songs ?? 0;
 }
 
 /** For a cover found after the track had been saved. */
@@ -121,6 +163,7 @@ export async function setLiked(items: readonly Track[], liked: boolean): Promise
   await saveTracks(items);
   const now = Date.now();
   for (let i = 0; i < items.length; i += BATCH) {
+    if (i > 0) await wait(0);
     await db
       .insert(likes)
       // The first one of a batch is the newest, so an imported list keeps its order.
@@ -336,17 +379,31 @@ async function heardArtists(since: number) {
 }
 
 function likedArtists(): Promise<{ artist: string }[]> {
-  return db.select({ artist: tracks.artist }).from(likes).innerJoin(tracks, eq(tracks.id, likes.trackId));
+  return db
+    .selectDistinct({ artist: tracks.artist })
+    .from(likes)
+    .innerJoin(tracks, eq(tracks.id, likes.trackId));
 }
 
-async function idsSince(since: number, isSkipped: boolean): Promise<Set<string>> {
+async function heardIds(now: number): Promise<Set<string>> {
   const rows = await db
     .selectDistinct({ id: history.trackId })
     .from(history)
+    .where(and(gte(history.playedAt, now - 2 * DAY_MS), ne(history.kind, 'skipped')));
+  return new Set(rows.map(({ id }) => id));
+}
+
+/** A song that was passed over does not come back for two months, a favourite one only takes a rest. */
+async function skippedIds(now: number): Promise<Set<string>> {
+  const rows = await db
+    .selectDistinct({ id: history.trackId })
+    .from(history)
+    .leftJoin(likes, eq(likes.trackId, history.trackId))
     .where(
       and(
-        gte(history.playedAt, since),
-        isSkipped ? eq(history.kind, 'skipped') : ne(history.kind, 'skipped'),
+        eq(history.kind, 'skipped'),
+        gte(history.playedAt, now - 60 * DAY_MS),
+        or(isNull(likes.trackId), gte(history.playedAt, now - 3 * DAY_MS)),
       ),
     );
   return new Set(rows.map(({ id }) => id));
@@ -359,7 +416,7 @@ export interface Taste {
   unwanted: ReadonlySet<string>;
   /** Ids of songs heard in the last days. */
   heard: ReadonlySet<string>;
-  /** Ids of offered songs that were switched off. */
+  /** Ids of offered songs that were passed over. */
   skipped: ReadonlySet<string>;
 }
 
@@ -367,10 +424,10 @@ export async function tasteOf(now = Date.now()): Promise<Taste> {
   const [liked, played, heard, skipped] = await Promise.all([
     likedArtists(),
     heardArtists(now - 30 * DAY_MS),
-    idsSince(now - 2 * DAY_MS, false),
-    idsSince(now - 60 * DAY_MS, true),
+    heardIds(now),
+    skippedIds(now),
   ]);
-  const keys = (artist: string) => splitArtists(artist).map(artistKey);
+  const keys = (artist: string) => namesOf(artist).map(artistKey).filter(Boolean);
   const artists = new Set(
     [...liked, ...played.filter(({ chosen, offered }) => chosen * CHOSEN + offered * OFFERED >= 2)].flatMap(
       ({ artist }) => keys(artist),
@@ -386,32 +443,6 @@ export async function tasteOf(now = Date.now()): Promise<Taste> {
   return { artists, unwanted: new Set(unwanted), heard, skipped };
 }
 
-/** Artists of liked songs and of everything played in the last three months, the closest first. */
-export async function favouriteArtists(
-  limit: number,
-  now = Date.now(),
-): Promise<{ name: string; weight: number }[]> {
-  const [liked, played] = await Promise.all([likedArtists(), heardArtists(now - 90 * DAY_MS)]);
-  const found = new Map<string, { name: string; weight: number }>();
-  for (const { artist, weight } of [
-    ...liked.map(({ artist }) => ({ artist, weight: 2 })),
-    ...played.map(({ artist, chosen, offered }) => ({
-      artist,
-      weight: chosen * CHOSEN + offered * OFFERED,
-    })),
-  ]) {
-    const name = mainArtist(artist);
-    const key = artistKey(name);
-    if (!key || weight === 0) continue;
-    found.set(key, { name: found.get(key)?.name ?? name, weight: (found.get(key)?.weight ?? 0) + weight });
-  }
-  // An artist met once in the stream is not yet a favourite.
-  return [...found.values()]
-    .filter(({ weight }) => weight >= OFFERED * 2)
-    .sort((a, b) => b.weight - a.weight)
-    .slice(0, limit);
-}
-
 export async function clearHistory(): Promise<void> {
   await db.delete(history);
 }
@@ -425,10 +456,17 @@ export async function downloadedTracks(): Promise<Track[]> {
   return rows.map((row) => toTrack(row.tracks));
 }
 
+/** The same songs, but only their ids. */
+export async function downloadedIds(): Promise<string[]> {
+  const rows = await db.select({ id: downloads.trackId }).from(downloads).orderBy(desc(downloads.addedAt));
+  return rows.map(({ id }) => id);
+}
+
 export async function rememberDownloads(items: readonly Track[]): Promise<void> {
   await saveTracks(items);
   const now = Date.now();
   for (let i = 0; i < items.length; i += BATCH) {
+    if (i > 0) await wait(0);
     await db
       .insert(downloads)
       .values(items.slice(i, i + BATCH).map((track, n) => ({ trackId: track.id, addedAt: now - i - n })))
@@ -443,10 +481,32 @@ export async function downloadsWithoutLyrics(): Promise<Track[]> {
     .from(downloads)
     .innerJoin(tracks, eq(tracks.id, downloads.trackId))
     .leftJoin(lyrics, eq(lyrics.trackId, downloads.trackId))
-    .where(isNull(lyrics.trackId));
+    // An update of the app has learned to find more of them, so what was not found before is looked for again.
+    .where(or(isNull(lyrics.trackId), eq(lyrics.checkedAt, 0)));
   return rows.map(({ track }) => toTrack(track));
 }
 
+/** Words of songs that are in no list and have not been played for long. They can be found again. */
+export async function forgetLyrics(before: number): Promise<void> {
+  const played = db.select({ id: history.trackId }).from(history).where(gte(history.playedAt, before));
+  await db
+    .delete(lyrics)
+    .where(
+      and(
+        lt(lyrics.checkedAt, before),
+        // Those the user has moved by hand cannot be found again.
+        eq(lyrics.shiftMs, 0),
+        notInArray(lyrics.trackId, played),
+        ...[likes, playlistTracks, downloads].map((list) =>
+          notInArray(lyrics.trackId, db.select({ id: list.trackId }).from(list)),
+        ),
+      ),
+    );
+}
+
 export async function forgetDownloads(all: readonly string[]): Promise<void> {
-  for (const ids of idsOf(all)) await db.delete(downloads).where(inArray(downloads.trackId, ids));
+  for (const [n, ids] of idsOf(all, 200).entries()) {
+    if (n > 0) await wait(0);
+    await db.delete(downloads).where(inArray(downloads.trackId, ids));
+  }
 }

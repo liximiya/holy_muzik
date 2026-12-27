@@ -8,14 +8,17 @@ import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
@@ -71,62 +74,78 @@ internal class MediaSources(
 
   override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy) = this
 
-  /** A track heard recently and still on disk in full: plays without a single request. */
-  private fun cached(trackId: String): ResolvedStream? {
-    val key = cache.keys.firstOrNull { key ->
-      if (!key.startsWith("$trackId/")) return@firstOrNull false
-      val length = ContentMetadata.getContentLength(cache.getContentMetadata(key))
-      length > 0 && cache.isCached(key, 0, length)
-    } ?: return null
-    val gain = cache.getContentMetadata(key).get(GAIN, 1000L) / 1000f
-    return ResolvedStream("holy://cached", false, null, emptyMap(), 0, key, gain)
+  /** The sound of a track as far as the phone has it, or null if that is too little to listen to. */
+  fun soundOf(trackId: String): Sound? {
+    DeviceMusic.uriOf(trackId)?.let { return Sound(trackId, it, DefaultDataSource.Factory(context)) }
+    offline.find(trackId)?.let { return soundOf(it, offline.cache, trackId) }
+    val best = kept(trackId).maxWithOrNull(compareBy(Kept::isWhole, Kept::length)) ?: return null
+    return if (best.length < ENOUGH) null else soundOf(best.stream, cache, "$trackId ${best.length}", best.isWhole)
+  }
+
+  private fun soundOf(stream: ResolvedStream, folder: Cache, name: String, isWhole: Boolean = true): Sound {
+    val files = saved(stream, folder)
+    if (!stream.isHls) return Sound(name, Uri.parse(stream.url), files, isWhole)
+    val song by lazy { Pieces(stream, folder, files).join() }
+    return Sound(name, Uri.parse(stream.url), { ByteArrayDataSource(song) }, isWhole)
+  }
+
+  /** What the cache has of a track: perhaps in several qualities, and perhaps only its beginning. */
+  private class Kept(val stream: ResolvedStream, val length: Long, val isWhole: Boolean)
+
+  private fun kept(trackId: String): List<Kept> = cache.keys.filter { it.startsWith("$trackId/") }.mapNotNull { key ->
+    val about = cache.getContentMetadata(key)
+    val gain = about.get(GAIN, 1000L) / 1000f
+    val playlist = about.get(PLAYLIST, null as String?)
+    if (playlist != null) {
+      val name = key.substringBeforeLast('/')
+      val stream = ResolvedStream(playlist, true, MimeTypes.APPLICATION_M3U8, emptyMap(), 0, name, gain)
+      return@mapNotNull Pieces(stream, cache, saved(stream, cache)).let { Kept(stream, it.length, it.isWhole) }
+    }
+    // Its playlist speaks for a piece.
+    if (ResolvedStream.isPiece(key)) return@mapNotNull null
+    val stream = ResolvedStream("holy://cached", false, null, emptyMap(), 0, key, gain)
+    val length = cache.getCachedLength(key, 0, C.LENGTH_UNSET.toLong())
+    Kept(stream, length, length > 0 && length == ContentMetadata.getContentLength(about))
   }
 
   private fun online(item: MediaItem, stream: ResolvedStream): MediaSource {
-    val network = networkFactory(stream)
-    if (!stream.isHls) {
-      cache.applyContentMetadataMutations(
-        stream.cacheKey,
-        ContentMetadataMutations().set(GAIN, (stream.gain * 1000).toLong()),
-      )
+    val about = ContentMetadataMutations().set(GAIN, (stream.gain * 1000).toLong())
+    if (stream.isHls) {
+      // The addresses in the playlist of last time have expired.
+      val key = stream.pieceKey(Uri.parse(stream.url).path)
+      cache.removeResource(key)
+      cache.applyContentMetadataMutations(key, about.set(PLAYLIST, stream.url))
+    } else {
+      cache.applyContentMetadataMutations(stream.cacheKey, about)
     }
-    val cached = CacheDataSource.Factory()
+    val files = CacheDataSource.Factory()
       .setCache(cache)
+      .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(cache).setFragmentSize(PIECE))
       .setCacheKeyFactory { stream.pieceKey(it.uri.path) }
-      .setUpstreamDataSourceFactory(network)
+      .setUpstreamDataSourceFactory(networkFactory(stream))
       .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-    return build(item, stream, manifests = network, audio = cached)
+    return build(item, stream, files)
   }
 
-  private fun local(item: MediaItem, stream: ResolvedStream, folder: Cache): MediaSource {
-    val files = CacheDataSource.Factory()
-      .setCache(folder)
-      .setCacheKeyFactory { stream.pieceKey(it.uri.path) }
-      .setCacheWriteDataSinkFactory(null)
-    return build(item, stream, manifests = files, audio = files)
-  }
+  private fun local(item: MediaItem, stream: ResolvedStream, folder: Cache): MediaSource =
+    build(item, stream, saved(stream, folder))
+
+  /** Reads only what is on the disk. */
+  private fun saved(stream: ResolvedStream, folder: Cache): DataSource.Factory = CacheDataSource.Factory()
+    .setCache(folder)
+    .setCacheKeyFactory { stream.pieceKey(it.uri.path) }
+    .setCacheWriteDataSinkFactory(null)
 
   private fun onDevice(item: MediaItem, uri: Uri): MediaSource =
     ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context))
       .createMediaSource(item.buildUpon().setUri(uri).build())
 
-  private fun build(
-    item: MediaItem,
-    stream: ResolvedStream,
-    manifests: DataSource.Factory,
-    audio: DataSource.Factory,
-  ): MediaSource {
-    val playable = item.buildUpon().setUri(stream.url).setMimeType(stream.mimeType).build()
-    if (!stream.isHls) {
-      return ProgressiveMediaSource.Factory(audio)
-        .setLoadErrorHandlingPolicy(patience)
-        .createMediaSource(playable)
-    }
-    return HlsMediaSource.Factory { type ->
-      if (type == C.DATA_TYPE_MANIFEST) manifests.createDataSource() else audio.createDataSource()
-    }
+  private fun build(item: MediaItem, stream: ResolvedStream, files: DataSource.Factory): MediaSource {
+    val sources: MediaSource.Factory =
+      if (stream.isHls) HlsMediaSource.Factory(files) else ProgressiveMediaSource.Factory(files)
+    return sources
       .setLoadErrorHandlingPolicy(patience)
-      .createMediaSource(playable)
+      .createMediaSource(item.buildUpon().setUri(stream.url).setMimeType(stream.mimeType).build())
   }
 
   /**
@@ -156,7 +175,8 @@ internal class MediaSources(
         // A file of the phone itself. If it has been deleted, the song is looked for online.
         DeviceMusic.uriOf(trackId)?.let { return start(onDevice(item, it)) }
         val file = offline.find(trackId)
-        val stream = file ?: cached(trackId)
+        // A track heard recently and still on the disk in full plays without a single request.
+        val stream = file ?: kept(trackId).find(Kept::isWhole)?.stream
         if (stream != null) {
           onStream(trackId, stream)
           start(local(item, stream, if (file != null) offline.cache else cache))
@@ -212,5 +232,14 @@ internal class MediaSources(
 
   private companion object {
     const val GAIN = "holy_gain"
+
+    /** Marks the playlist of a song in pieces, and is its address. */
+    const val PLAYLIST = "holy_playlist"
+
+    /** What has been loaded can be listened to by [Ear] in pieces of this size: about two minutes each. */
+    const val PIECE = 2L * 1024 * 1024
+
+    /** Not even a minute of sound. */
+    const val ENOUGH = 640L * 1024
   }
 }

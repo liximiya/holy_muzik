@@ -1,6 +1,5 @@
 package io.github.liximiya.holyplayer
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -67,7 +66,7 @@ internal open class HaloView(context: Context, appContext: AppContext) :
   private var blend = 1f
 
   protected val needsMotion: Boolean
-    get() = !isStill && isActive && isOnScreen && ValueAnimator.areAnimatorsEnabled()
+    get() = !isStill && isActive && isOnScreen && Beat.isWelcome(context)
 
   /** Whether anything will still change if nobody touches it. */
   private val isMoving: Boolean
@@ -176,7 +175,7 @@ internal open class HaloView(context: Context, appContext: AppContext) :
   private fun lamp(): Lamp {
     lamp?.let { if (isLampSimple == isSimple) return it }
     isLampSimple = isSimple
-    return (shader() ?: PaintedLamp()).also { lamp = it }
+    return (shader() ?: PaintedLamp(whenPainted = ::repaint)).also { lamp = it }
   }
 
   private fun shader(): Lamp? {

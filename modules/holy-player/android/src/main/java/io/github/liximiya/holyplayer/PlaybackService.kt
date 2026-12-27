@@ -32,8 +32,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 internal fun Context.openAppIntent(): PendingIntent? {
-  val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return null
-  return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+  val intent = packageManager.getLaunchIntentForPackage(packageName)?.putExtra(Intro.DIRECT, true) ?: return null
+  return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }
 
 /** Side of the cover in the notification and on the lock screen. */
@@ -77,6 +77,8 @@ class PlaybackService : MediaSessionService() {
     session = created
     engine.session = created
     addSession(created)
+    // The system has brought the service back after a failure, and the widgets still say that music plays.
+    if (engine.player.mediaItemCount == 0) Widgets.showSaved(this)
   }
 
   /**

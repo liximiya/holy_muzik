@@ -9,12 +9,18 @@ import { progressOf, stageOf, useDownloads } from '@/store/downloads';
 import { openSheet } from '@/store/sheet';
 import { color } from '@/theme';
 
+interface Props {
+  tracks: readonly Track[];
+  /** Hidden when all of them are there. */
+  isForMissing?: boolean;
+}
+
 /** Puts all the songs of a list on the phone. */
-export function DownloadAll({ tracks }: { tracks: readonly Track[] }) {
+export function DownloadAll({ tracks, isForMissing = false }: Props) {
   const t = useT();
   const { stage, part } = useDownloads(useShallow((state) => progressOf(state.items, tracks)));
   const mine = tracks.filter((track) => track.source !== 'local');
-  if (mine.length === 0) return null;
+  if (mine.length === 0 || (isForMissing && stage === 'done')) return null;
 
   const start = async () => {
     const count = await download(mine);

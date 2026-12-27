@@ -1,0 +1,26 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+  <aapt:attr name="android:drawable">
+    <vector android:width="106dp" android:height="34.6dp" android:viewportWidth="106" android:viewportHeight="34.6">
+      <group android:pivotX="53" android:pivotY="17.3" android:rotation="4">
+        <path android:name="tail" android:pathData="M100,17.3a47,11.3 0 1,1 -94,0a47,11.3 0 1,1 94,0" android:strokeAlpha="0.45" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeWidth="2.6" android:trimPathStart="0" android:trimPathEnd="0.22" />
+        <path android:name="body" android:pathData="M100,17.3a47,11.3 0 1,1 -94,0a47,11.3 0 1,1 94,0" android:strokeAlpha="0.7" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeWidth="4.2" android:trimPathStart="0.1" android:trimPathEnd="0.22" />
+        <path android:name="head" android:pathData="M100,17.3a47,11.3 0 1,1 -94,0a47,11.3 0 1,1 94,0" android:strokeAlpha="1" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeWidth="6" android:trimPathStart="0.19" android:trimPathEnd="0.22" />
+      </group>
+    </vector>
+  </aapt:attr>
+  <target android:name="tail">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:duration="2800" android:interpolator="@android:interpolator/linear" android:propertyName="trimPathOffset" android:repeatCount="8" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+    </aapt:attr>
+  </target>
+  <target android:name="body">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:duration="2800" android:interpolator="@android:interpolator/linear" android:propertyName="trimPathOffset" android:repeatCount="8" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+    </aapt:attr>
+  </target>
+  <target android:name="head">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:duration="2800" android:interpolator="@android:interpolator/linear" android:propertyName="trimPathOffset" android:repeatCount="8" android:valueFrom="0" android:valueTo="1" android:valueType="floatType" />
+    </aapt:attr>
+  </target>
+</animated-vector>

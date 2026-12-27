@@ -19,6 +19,12 @@ internal class PartView(context: Context, appContext: AppContext) :
   private var isNear = true
   private val place = IntArray(2)
 
+  init {
+    // A row of covers goes on beyond the part, to the edges of the screen.
+    clipChildren = false
+    clipToPadding = false
+  }
+
   /** Called after JavaScript has changed something. */
   fun update() = keep()
 

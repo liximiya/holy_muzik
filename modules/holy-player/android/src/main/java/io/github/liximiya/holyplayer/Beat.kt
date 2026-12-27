@@ -1,5 +1,9 @@
 package io.github.liximiya.holyplayer
 
+import android.animation.ValueAnimator
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import android.view.Choreographer
 
 /**
@@ -32,6 +36,13 @@ internal object Beat : Choreographer.FrameCallback {
 
   /** For how many sixtieths of a second it sleeps now, 0 = it does not wait for a beat. */
   private var pause = 0
+
+  /** Whether anything may move by itself: the settings of Android have a switch, and saving power turns it off too. */
+  fun isWelcome(context: Context): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    ValueAnimator.areAnimatorsEnabled()
+  } else {
+    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0
+  }
 
   fun join(mover: Mover) {
     if (seats.none { it.mover === mover }) seats += Seat(mover, System.nanoTime())

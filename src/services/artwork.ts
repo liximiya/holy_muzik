@@ -8,8 +8,14 @@ import { providerOf } from '@/providers/registry';
 import type { Track } from '@/providers/types';
 import { showArtwork } from '@/store/player';
 
-/** For the notification and the lock screen. */
-export const PLAYER_COVER_PX = 512;
+/** For the copies that are kept together with the downloads. */
+export const SAVED_COVER_PX = 512;
+
+/** For the notification and the widgets, where a cover may take half of the home screen. */
+export function playerCover(url: string | undefined): string | undefined {
+  // Old clips have no large picture.
+  return artworkAt(url, url?.includes('i.ytimg.com') ? 512 : 800);
+}
 
 /** A long list asks for its covers a few at a time. */
 const PARALLEL = 3;
@@ -60,5 +66,5 @@ export async function provideArtwork(track: Track, substitute?: string): Promise
   }
   if (!url) return;
   showArtwork(track.id, url);
-  await HolyPlayer.setCover(track.id, artworkAt(url, PLAYER_COVER_PX) ?? url);
+  await HolyPlayer.setCover(track.id, playerCover(url) ?? url);
 }

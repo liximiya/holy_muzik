@@ -4,7 +4,6 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   css,
   cubicBezier,
-  FadeIn,
   FadeOut,
   type FrameCallback,
   scrollTo,
@@ -17,9 +16,11 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { Appear } from '@/components/ui/Appear';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
-import { Lyrics, NoWifi, Note } from '@/components/ui/icons';
+import { Failure } from '@/components/ui/Failure';
+import { Lyrics, Note } from '@/components/ui/icons';
 import { Spinner } from '@/components/ui/Spinner';
 import { Text } from '@/components/ui/Text';
 import { useFromUI } from '@/hooks/useFromUI';
@@ -31,7 +32,7 @@ import type { LyricLine } from '@/services/lyrics/lrc';
 import { seekTo } from '@/services/player/controller';
 import { useCurrentTrack } from '@/store/player';
 import { sungAt } from '@/store/playerView';
-import { color, motion, typography } from '@/theme';
+import { color, motion, semibold, typography } from '@/theme';
 
 import { Arriving } from './Arriving';
 import { LINE_AT } from './layout';
@@ -171,7 +172,7 @@ interface Props {
 export function LyricsView({ isActive, fontSize = WORDS_SIZE, flight }: Props) {
   const t = useT();
   const track = useCurrentTrack();
-  const { lyrics, isLoading, isError, retry } = useLyrics(track);
+  const { lyrics, isLoading, error, retry } = useLyrics(track);
 
   if (isLoading) {
     return (
@@ -180,15 +181,7 @@ export function LyricsView({ isActive, fontSize = WORDS_SIZE, flight }: Props) {
       </View>
     );
   }
-  if (isError) {
-    return (
-      <Empty
-        icon={NoWifi}
-        title={t('error.network')}
-        action={<Button title={t('common.retry')} onPress={() => void retry()} />}
-      />
-    );
-  }
+  if (error) return <Failure error={error} onRetry={() => void retry()} />;
   if (lyrics && lyrics.lines.length > 0) {
     // New song, new list: positions of the old lines must not be used.
     return (
@@ -411,12 +404,10 @@ function SyncedLyrics({
         ))}
       </Animated.ScrollView>
       {!isFollowing && (
-        <Animated.View
-          entering={FadeIn.duration(motion.quick)}
-          exiting={FadeOut.duration(motion.quick)}
-          style={styles.follow}
-        >
-          <Button title={t('player.follow')} kind="primary" onPress={() => setFollowing(true)} />
+        <Animated.View exiting={FadeOut.duration(motion.quick)} style={styles.follow}>
+          <Appear duration={motion.quick}>
+            <Button title={t('player.follow')} kind="primary" onPress={() => setFollowing(true)} />
+          </Appear>
         </Animated.View>
       )}
     </Animated.View>
@@ -429,7 +420,7 @@ const styles = StyleSheet.create({
   lines: { marginHorizontal: -GLOW },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   plainPage: { paddingTop: FADE - 16, paddingBottom: 60 },
-  plain: { ...typography.title, fontWeight: '600', lineHeight: 34 },
+  plain: { ...typography.title, fontWeight: semibold, lineHeight: 34 },
   follow: { position: 'absolute', alignSelf: 'center', bottom: 12 },
 });
 

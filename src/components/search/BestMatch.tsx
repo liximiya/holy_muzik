@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 
+import { Appear } from '@/components/ui/Appear';
 import { Cover } from '@/components/ui/Cover';
 import { Glass } from '@/components/ui/Glass';
 import { PlayDisc } from '@/components/ui/PlayDisc';
@@ -10,8 +10,7 @@ import { Text } from '@/components/ui/Text';
 import { Touchable } from '@/components/ui/Touchable';
 import { TrackCover } from '@/components/ui/TrackCover';
 import { useTint } from '@/hooks/useTint';
-import { artistName, useLanguage, useT } from '@/i18n';
-import { formatCount } from '@/lib/format';
+import { artistName, listenersText, useLanguage, useT } from '@/i18n';
 import type { CollectionSummary, Track } from '@/providers/types';
 import { artistQuery } from '@/services/artists';
 import { openCollection } from '@/services/openArtist';
@@ -47,7 +46,7 @@ function Artist({ artist, onOpen }: { artist: CollectionSummary; onOpen: () => v
   const photo = data?.artworkUrl ?? artist.artworkUrl;
   const tint = useTint(photo);
   return (
-    <Animated.View entering={FadeIn.duration(260)} style={styles.card}>
+    <Appear style={styles.card}>
       <Glass tint={tint?.glow} depth={0.42} milk={0.14} />
       <Touchable
         accessibilityLabel={`${artist.title}, ${t('search.artist')}`}
@@ -58,15 +57,13 @@ function Artist({ artist, onOpen }: { artist: CollectionSummary; onOpen: () => v
         }}
         style={styles.info}
       >
-        <Cover url={photo} size={COVER} radius={COVER / 2} />
+        <Cover url={photo} size={COVER} isFace />
         <View style={styles.names}>
           <Text variant="title" numberOfLines={2}>
             {artist.title}
           </Text>
           <Text variant="caption" tone="secondary" numberOfLines={2}>
-            {data?.listeners
-              ? t('artist.listeners', { count: formatCount(data.listeners, language) })
-              : t('search.artist')}
+            {data?.listeners ? listenersText(data.listeners, t, language) : t('search.artist')}
           </Text>
         </View>
       </Touchable>
@@ -84,7 +81,7 @@ function Artist({ artist, onOpen }: { artist: CollectionSummary; onOpen: () => v
           }}
         />
       )}
-    </Animated.View>
+    </Appear>
   );
 }
 
@@ -95,11 +92,11 @@ function Song({ track, isByLyrics, onPlay }: SongProps) {
   const saved = useSavedCover(track.id);
   const tint = useTint(saved ?? track.artworkUrl);
   return (
-    <Animated.View entering={FadeIn.duration(260)} style={styles.card}>
+    <Appear style={styles.card}>
       <Glass tint={tint?.glow} depth={0.42} milk={0.14} />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${track.title}, ${track.artist}`}
+        accessibilityLabel={`${track.title}, ${artistName(track, t)}`}
         android_ripple={{ color: color.pressed }}
         onPress={isCurrent ? showCurrent : onPlay}
         onLongPress={() => openSheet({ kind: 'track', track })}
@@ -128,7 +125,7 @@ function Song({ track, isByLyrics, onPlay }: SongProps) {
         tint={tint?.halo}
         onPress={isCurrent ? () => void togglePlay() : onPlay}
       />
-    </Animated.View>
+    </Appear>
   );
 }
 

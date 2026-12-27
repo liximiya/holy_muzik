@@ -29,6 +29,27 @@
       "when": 1798289004763,
       "tag": "0003_lyrics_timing",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798299252577,
+      "tag": "0004_taste",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798307160054,
+      "tag": "0005_phone_songs",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798340642204,
+      "tag": "0006_heard_lyrics",
+      "breakpoints": true
     }
   ]
 }

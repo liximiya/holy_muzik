@@ -7,14 +7,16 @@ import { Button } from '@/components/ui/Button';
 import { Cover } from '@/components/ui/Cover';
 import { Empty } from '@/components/ui/Empty';
 import { IconButton } from '@/components/ui/IconButton';
-import { Import, Library, More } from '@/components/ui/icons';
+import { Import, Library, More, Plus } from '@/components/ui/icons';
 import { Text } from '@/components/ui/Text';
-import { allPlaylists, type PlaylistSummary } from '@/db/library';
+import type { PlaylistSummary } from '@/db/library';
 import { useDock } from '@/hooks/useDock';
 import { useT } from '@/i18n';
 import { sourceName } from '@/i18n/sourceName';
+import { canImport } from '@/lib/device';
+import { playlistsQuery } from '@/services/home';
 import { openSheet } from '@/store/sheet';
-import { color, GUTTER, size } from '@/theme';
+import { color, GUTTER, semibold, size } from '@/theme';
 
 const COVER = 62;
 
@@ -23,7 +25,7 @@ export function Playlists() {
   const t = useT();
   const router = useRouter();
   const { contentPadding } = useDock();
-  const { data, isSuccess } = useQuery({ queryKey: ['library', 'playlists'], queryFn: allPlaylists });
+  const { data, isSuccess } = useQuery(playlistsQuery);
   return (
     <List
       data={data}
@@ -35,8 +37,18 @@ export function Playlists() {
           <Empty
             icon={Library}
             title={t('library.noPlaylists')}
-            hint={t('library.noPlaylistsHint')}
-            action={<Button icon={Import} title={t('home.import')} onPress={() => router.push('/import')} />}
+            hint={t(canImport ? 'library.noPlaylistsHint' : 'library.noPlaylistsHintTv')}
+            action={
+              canImport ? (
+                <Button icon={Import} title={t('home.import')} onPress={() => router.push('/import')} />
+              ) : (
+                <Button
+                  icon={Plus}
+                  title={t('library.newPlaylist')}
+                  onPress={() => openSheet({ kind: 'playlistName' })}
+                />
+              )
+            }
           />
         ) : null
       }
@@ -91,5 +103,5 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   names: { flex: 1, gap: 3 },
-  title: { fontWeight: '600', fontSize: 17 },
+  title: { fontWeight: semibold, fontSize: 17 },
 });

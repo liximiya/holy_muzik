@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { SourceResolver, type MatchMemory } from '@/providers/SourceResolver';
+import { findMatches, SourceResolver, type MatchMemory } from '@/providers/SourceResolver';
 import {
   ProviderError,
   type AudioStream,
@@ -100,6 +100,27 @@ describe('SourceResolver.resolve', () => {
     const resolver = new SourceResolver({ providers: [youtube, fake('deezer', [], null)] });
     await Promise.all([1, 2, 3].map(() => resolver.resolve(song('deezer', '1'), 'high')));
     expect(youtube.searchTracks).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays the same song of another length if there is no better one anywhere', async () => {
+    const youtube = fake(
+      'youtube',
+      [
+        song('youtube', 'karaoke', { title: 'Song (Karaoke)' }),
+        song('youtube', 'other', { title: 'Another One', durationMs: 170_000 }),
+        song('youtube', 'studio', { durationMs: 170_000 }),
+      ],
+      { karaoke: ['no'], other: ['no'], studio: ['studio'] },
+    );
+    const soundcloud = fake('soundcloud', [], { right: ['right'] });
+    const saved = memory();
+    const options = { providers: [youtube, soundcloud], memory: saved };
+    const play = () => new SourceResolver(options).resolve(song('yandex', '1'), 'high');
+    expect((await play()).stream.url).toBe('studio');
+    // Next time the right one is there.
+    vi.mocked(soundcloud.searchTracks).mockResolvedValue([song('soundcloud', 'right')]);
+    expect((await play()).stream.url).toBe('right');
+    expect(saved.saved.get('yandex:1')?.id).toBe('soundcloud:right');
   });
 
   it('reports a missing connection as such', async () => {
@@ -208,6 +229,25 @@ describe('SourceResolver.search', () => {
     expect((await search('real life')).isByLyrics).toBe(false);
   });
 
+  it('lifts a song by somebody the user listens to among its namesakes', async () => {
+    const namesakes = ['Stranger', 'Other', 'Dear', 'Last'].map((artist) =>
+      song('youtube', artist, { artist }),
+    );
+    const resolver = new SourceResolver({ providers: [fake('youtube', namesakes, null)] });
+    const search = async (closeness?: (track: Track) => number) =>
+      (await resolver.search('song', ['youtube'], () => undefined, { closeness })).tracks.map(
+        ({ artist }) => artist,
+      );
+    expect(await search()).toEqual(['Stranger', 'Other', 'Dear', 'Last']);
+    // The best known one still comes first.
+    expect(await search(({ artist }) => (artist === 'Dear' ? 1.35 : 1))).toEqual([
+      'Stranger',
+      'Dear',
+      'Other',
+      'Last',
+    ]);
+  });
+
   it('says why when nobody has answered', async () => {
     const offline = fake('youtube', [], null);
     offline.searchTracks = async () => {
@@ -220,5 +260,22 @@ describe('SourceResolver.search', () => {
     // A song on the phone is found without the internet too.
     ofPhone.searchTracks = async () => [song('local', 'a')];
     expect((await search()).tracks).toHaveLength(1);
+  });
+});
+
+describe('findMatches', () => {
+  const asked = async (title: string) => {
+    const provider = fake('youtube', [], null);
+    await findMatches(provider, song('yandex', 'x', { title }));
+    return vi.mocked(provider.searchTracks).mock.calls.map(([query]) => query);
+  };
+
+  it('does not let a long remark lead the search astray', async () => {
+    const [first] = await asked('Boss Bitch (из фильма «Хищные птицы: Потрясающая история Харли Квинн»)');
+    expect(first).toBe('Artist Boss Bitch');
+  });
+
+  it('keeps a short one: it may be the only difference between two songs', async () => {
+    expect(await asked('Mirrors (Part II)')).toEqual(['Artist Mirrors (Part II)', 'Artist Mirrors']);
   });
 });

@@ -7,9 +7,10 @@ import { Glass } from '@/components/ui/Glass';
 import { Clock, Downloaded, Heart, Link, type Icon } from '@/components/ui/icons';
 import { Text } from '@/components/ui/Text';
 import { Touchable } from '@/components/ui/Touchable';
-import { allPlaylists } from '@/db/library';
 import { useRoom } from '@/hooks/useDock';
 import { useT } from '@/i18n';
+import { canImport } from '@/lib/device';
+import { playlistsQuery } from '@/services/home';
 import { GUTTER } from '@/theme';
 
 const HEIGHT = 62;
@@ -32,7 +33,7 @@ export function Tiles() {
   const t = useT();
   const router = useRouter();
   const { width } = useRoom();
-  const { data: playlists = [] } = useQuery({ queryKey: ['library', 'playlists'], queryFn: allPlaylists });
+  const { data: playlists = [] } = useQuery(playlistsQuery);
 
   const tiles: Tile[] = [
     {
@@ -66,7 +67,7 @@ export function Tiles() {
       onPress: () => router.push('/history'),
     });
   }
-  if (playlists.length === 0) {
+  if (playlists.length === 0 && canImport) {
     tiles.push({
       key: 'import',
       title: t('home.import'),
@@ -76,7 +77,8 @@ export function Tiles() {
     });
   }
 
-  const columns = width >= 900 ? 4 : width >= 600 ? 3 : 2;
+  // The rows come out equal.
+  const columns = width < 600 ? 2 : tiles.length > 4 ? 3 : width < 900 ? 2 : 4;
   const side = (width - (GUTTER - 6) * 2 - GAP * (columns - 1)) / columns;
   return (
     <View style={styles.tiles}>

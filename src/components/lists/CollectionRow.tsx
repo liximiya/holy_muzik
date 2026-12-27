@@ -8,7 +8,7 @@ import { useT } from '@/i18n';
 import { sourceName } from '@/i18n/sourceName';
 import type { CollectionSummary } from '@/providers/types';
 import { openCollection } from '@/services/openArtist';
-import { color, GUTTER, radius, size } from '@/theme';
+import { color, GUTTER, radius, semibold, size } from '@/theme';
 
 interface Props {
   item: CollectionSummary;
@@ -35,9 +35,10 @@ export const CollectionRow = memo(function CollectionRow({ item, onOpen }: Props
       style={styles.row}
     >
       <Cover
-        url={item.artworkUrl}
+        url={item.artworkUrl ?? null}
         size={size.cover + 6}
-        radius={item.kind === 'artist' ? size.cover : radius.cover}
+        radius={radius.cover}
+        isFace={item.kind === 'artist'}
       />
       <View style={styles.names}>
         <Text numberOfLines={1} style={styles.title}>
@@ -60,5 +61,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: GUTTER,
   },
   names: { flex: 1, gap: 2 },
-  title: { fontWeight: '600' },
+  title: { fontWeight: semibold },
 });

@@ -1,85 +1,119 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setHttpTransport } from '@/lib/http';
-import { DeezerMetadataProvider } from '@/providers/DeezerMetadataProvider';
-import { YandexMusicProvider } from '@/providers/YandexMusicProvider';
+import type { ArtistProfile, CollectionSummary, Track } from '@/providers/types';
 
-/** Answers of a service by the beginning of the address. */
-function answer(pages: Record<string, unknown>): void {
-  setHttpTransport(async (url) => {
-    const page = Object.entries(pages).find(([start]) => url.includes(start));
-    return { status: page ? 200 : 404, url, body: JSON.stringify(page?.[1] ?? {}) };
-  });
-}
+const state = vi.hoisted(() => ({ library: [] as string[], asked: [] as string[] }));
 
-describe('the page of an artist from Yandex', () => {
-  const yandex = new YandexMusicProvider();
-  const info = {
-    artist: { name: 'MACAN', cover: { uri: 'covers.yandex/1/%%' } },
-    stats: { lastMonthListeners: 5_000_000 },
-    popularTracks: [
-      { id: 1, title: 'IVL', artists: [{ name: 'MACAN' }], durationMs: 158_000 },
-      { id: 2, title: 'Broken', artists: [] },
+vi.mock('@/db/taste', () => ({ titlesOf: async () => state.library }));
+vi.mock('@/store/settings', () => ({ isSourceEnabled: () => true }));
+
+/** The well known one comes first, as the service would put them. */
+const FACES: Record<string, string[]> = {
+  known: ['The Rat', 'Fucboii'],
+  small: ['Nobody has heard it'],
+  meant: ['Бургер', 'Юморист (Live)'],
+};
+const artist = (sourceId: string, title: string): CollectionSummary => ({
+  source: 'yandex',
+  kind: 'artist',
+  sourceId,
+  title,
+});
+
+const rare = (id: string, artist: string) => ({ id, source: 'youtube', title: id, artist }) as Track;
+
+vi.mock('@/providers/registry', () => {
+  const youtube = {
+    id: 'youtube',
+    searchTracks: async () => [
+      rare('One', 'Rare Voice'),
+      rare('Two', 'Somebody'),
+      rare('Three', 'X, Rare Voice'),
     ],
-    alsoAlbums: [{ id: 30, title: 'Сборник', year: 2024 }],
-    playlists: [{ kind: 3, uid: 77, title: 'Лучшее', cover: { uri: 'covers.yandex/2/%%?1' } }],
-    similarArtists: [{ id: 8, name: 'Miyagi' }, { name: 'no id' }],
   };
+  const silent = { searchTracks: async () => [] };
+  const broken = { searchTracks: async () => Promise.reject(new Error('offline')) };
+  const yandex = {
+    id: 'yandex',
+    searchCollections: async (_: string, query: string) => {
+      state.asked.push(`who ${query}`);
+      if (query === 'Alone') return [artist('alone', 'Alone'), artist('other', 'Alone Again')];
+      return query === 'FACE'
+        ? [...Object.keys(FACES).map((id) => artist(id, 'Face')), artist('x', 'Facebook')]
+        : [];
+    },
+    getHits: async (id: string) => {
+      state.asked.push(`songs of ${id}`);
+      return (FACES[id] ?? []).map((title) => ({ title }) as Track);
+    },
+  };
+  const deezer = { id: 'deezer', searchCollections: async () => [] };
+  const others: Record<string, unknown> = { youtube, local: silent, soundcloud: broken, audius: silent };
+  return { yandex, deezer, providerOf: (id: string) => others[id] ?? yandex };
+});
 
-  it('has songs, records, playlists and similar artists', async () => {
-    answer({
-      '/brief-info': { result: info },
-      '/direct-albums': {
-        result: {
-          albums: [
-            { id: 10, title: 'Новый', type: 'single', releaseDate: '2026-11-07T00:00:00+03:00' },
-            { id: 11, title: 'Старый', year: 2021 },
-          ],
-        },
-      },
-    });
-    const page = await yandex.getArtist('5');
-    expect(page).toMatchObject({
-      name: 'MACAN',
-      listeners: 5_000_000,
-      artworkUrl: 'https://covers.yandex/1/%%',
-    });
-    expect(page.tracks.map(({ title }) => title)).toEqual(['IVL']);
-    expect(page.releases.map(({ title, type, date }) => [title, type, date])).toEqual([
-      ['Новый', 'single', '2026-11-07'],
-      ['Старый', 'album', '2021'],
-    ]);
-    expect(page.appearsOn).toHaveLength(1);
-    expect(page.playlists[0]?.sourceId).toBe('77/3');
-    expect(page.similar.map(({ title }) => title)).toEqual(['Miyagi']);
+const { artistQuery, findArtist, rememberArtist, savedArtist } = await import('@/services/artists');
+const { cache } = await import('@/lib/cache');
+const { artistKey } = await import('@/providers/matching');
+
+const forget = (name: string) => cache.set(`who.${artistKey(name)}`, '', -1);
+
+describe('findArtist', () => {
+  beforeEach(() => {
+    state.library = [];
+    state.asked = [];
+    ['FACE', 'Alone'].forEach(forget);
   });
 
-  it('is an error when there is no such artist', async () => {
-    answer({ '/brief-info': { result: {} }, '/direct-albums': { result: {} } });
-    await expect(yandex.getArtist('5')).rejects.toMatchObject({ code: 'not_found' });
+  it('asks nothing more when there is only one artist of this name', async () => {
+    state.library = ['Something'];
+    expect((await findArtist('Alone'))?.sourceId).toBe('alone');
+    expect(state.asked).toEqual(['who Alone']);
+  });
+
+  it('finds the one whose songs are in the library', async () => {
+    state.library = ['Юморист', 'Another'];
+    expect((await findArtist('FACE'))?.sourceId).toBe('meant');
+    expect(savedArtist('Face')?.sourceId).toBe('meant');
+  });
+
+  it('believes the song from which the user has come', async () => {
+    expect((await findArtist('FACE', undefined, 'Бургер'))?.sourceId).toBe('meant');
+  });
+
+  it('takes the best known one if nothing tells them apart', async () => {
+    expect((await findArtist('FACE'))?.sourceId).toBe('known');
+    forget('FACE');
+    state.library = ['A rare song'];
+    expect((await findArtist('FACE'))?.sourceId).toBe('known');
+  });
+
+  it('does not guess about somebody the user has pointed at', async () => {
+    rememberArtist('FACE', artist('small', 'Face'));
+    expect((await findArtist('face'))?.sourceId).toBe('small');
+    expect(state.asked).toEqual([]);
+  });
+
+  it('knows when there is nobody', async () => {
+    expect(await findArtist('Nobody')).toBeNull();
   });
 });
 
-describe('the page of an artist from Deezer', () => {
-  it('puts the newest records first', async () => {
-    answer({
-      '/artist/9/top': { data: [{ id: 1, title: 'Numb', artist: { name: 'Linkin Park' }, duration: 187 }] },
-      '/artist/9/albums': {
-        data: [
-          { id: 1, title: 'Meteora', record_type: 'album', release_date: '2003-03-24' },
-          { id: 2, title: 'Heavy Is the Crown', record_type: 'single', release_date: '2024-09-24' },
-        ],
-      },
-      '/artist/9/related': { data: [{ id: 3, name: 'Papa Roach' }] },
-      '/artist/9': { id: 9, name: 'Linkin Park', picture_xl: 'https://deezer/9.jpg' },
+describe('the page of an artist whom no catalog knows', () => {
+  const load = (name: string) => {
+    const { queryFn } = artistQuery({ name });
+    return (queryFn as (context: { signal: AbortSignal }) => Promise<ArtistProfile>)({
+      signal: new AbortController().signal,
     });
-    const page = await new DeezerMetadataProvider().getArtist('9');
-    expect(page).toMatchObject({ name: 'Linkin Park', artworkUrl: 'https://deezer/9.jpg' });
-    expect(page.tracks[0]).toMatchObject({ title: 'Numb', durationMs: 187_000 });
-    expect(page.releases.map(({ title, type }) => [title, type])).toEqual([
-      ['Heavy Is the Crown', 'single'],
-      ['Meteora', 'album'],
-    ]);
-    expect(page.similar[0]?.title).toBe('Papa Roach');
+  };
+
+  it('shows their songs', async () => {
+    const page = await load('rare voice');
+    expect(page.tracks.map(({ title }) => title)).toEqual(['One', 'Three']);
+    expect(page.sourceId).toBe('');
+  });
+
+  it('says why there are none', async () => {
+    await expect(load('Another')).rejects.toThrow('offline');
   });
 });

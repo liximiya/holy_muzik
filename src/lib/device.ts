@@ -8,6 +8,9 @@ export const VERSION = Constants.expoConfig?.version ?? '0.0.0';
 
 export const device = HolyPlayer.getDevice();
 
+/** Links and passwords are not for a remote: from other players music is brought over only to a phone. */
+export const canImport = !device.isTv;
+
 /** It shares a computer with other programs: how fast it draws says nothing about a phone. */
 export const isEmulator =
   Platform.OS === 'android' && /sdk_|emulator|generic/.test(Platform.constants.Fingerprint);

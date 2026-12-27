@@ -114,7 +114,7 @@ export function ProfileForm({ source, paddingTop, paddingBottom, onStart }: Prop
               onPress={() => onStart(id)}
               style={styles.person}
             >
-              <Cover url={artworkUrl} size={FACE} radius={FACE / 2} />
+              <Cover url={artworkUrl ?? null} size={FACE} isFace />
               <View style={styles.names}>
                 <Text numberOfLines={1}>{name}</Text>
                 {(address ?? likes) !== undefined && (

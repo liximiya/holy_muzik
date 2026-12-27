@@ -3,11 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { Heart, Plus } from '@/components/ui/icons';
 import { MenuItem } from '@/components/ui/MenuItem';
 import { Text } from '@/components/ui/Text';
-import { addToPlaylist, allPlaylists } from '@/db/library';
+import { addToPlaylist } from '@/db/library';
 import { useT } from '@/i18n';
 import { refreshLibrary } from '@/lib/queryClient';
 import { showToast } from '@/lib/toast';
 import type { Track } from '@/providers/types';
+import { playlistsQuery } from '@/services/home';
 import { stopChoosing } from '@/store/choice';
 import { changeLikes } from '@/store/likes';
 import { closeSheet, openSheet } from '@/store/sheet';
@@ -16,7 +17,7 @@ import { sheetStyles } from './styles';
 
 export function ChoosePlaylist({ tracks }: { tracks: readonly Track[] }) {
   const t = useT();
-  const { data: playlists = [] } = useQuery({ queryKey: ['library', 'playlists'], queryFn: allPlaylists });
+  const { data: playlists = [] } = useQuery(playlistsQuery);
 
   const add = async (id: number, title: string) => {
     closeSheet();

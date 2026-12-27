@@ -1,30 +1,39 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { DarkTheme, Stack, ThemeProvider, useRouter } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import HolyPlayer, { GlassTargetView } from 'holy-player';
 import { useEffect, useState, type ReactNode } from 'react';
-import { StyleSheet, TurboModuleRegistry } from 'react-native';
+import { StyleSheet, TurboModuleRegistry, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { guarded } from '@/components/Boundary';
 import { ChoiceBar } from '@/components/choice/ChoiceBar';
 import { Dock, useIsAlone } from '@/components/dock/Dock';
 import { PlayerOverlay } from '@/components/player/PlayerOverlay';
 import { SheetHost } from '@/components/sheets/SheetHost';
+import { Failure } from '@/components/ui/Failure';
 import { ToastHost } from '@/components/ui/ToastHost';
 import { prepareDatabase } from '@/db/client';
 import { useDock } from '@/hooks/useDock';
 import { device } from '@/lib/device';
 import { queryClient } from '@/lib/queryClient';
+import { showApp } from '@/lib/showApp';
+import { stayAlive } from '@/lib/stayAlive';
+import { whenFree } from '@/lib/whenFree';
+import { followConnection } from '@/services/connection';
 import { refreshDownloads } from '@/services/downloads';
+import { readHome } from '@/services/home';
 import { isMusicLink, queryIn } from '@/services/import/links';
 import { openText } from '@/services/openText';
 import { followArtwork } from '@/services/player/look';
 import { watchSmoothness } from '@/services/smoothness';
+import { watchMixes } from '@/services/taste/schedule';
 import { watchForUpdates } from '@/services/updates';
+import { stopChoosing } from '@/store/choice';
 import { useDownloads } from '@/store/downloads';
 import { closePlayer, openness, usePlayerView } from '@/store/playerView';
 import { closeSheet, useSheet } from '@/store/sheet';
@@ -53,19 +62,27 @@ export default function RootLayout() {
   const hasSheet = useSheet((state) => state.content !== null && !state.isClosing);
 
   useEffect(() => {
+    stayAlive();
     // Even without the database music plays, so a failure must not leave the user on the splash.
     prepareDatabase()
+      .then(readHome)
       .catch(() => undefined)
       .finally(() => setReady(true));
     const unfollow = followArtwork();
     // Unfinished downloads continue; if there are none, the native player need not wake up.
-    if (Object.keys(useDownloads.getState().items).length > 0) void refreshDownloads();
-    const stops = [unfollow, watchForUpdates(), watchSmoothness()];
-    return () => stops.forEach((stop) => stop());
+    const hasDownloads = Object.keys(useDownloads.getState().items).length > 0;
+    const forget = hasDownloads ? whenFree(() => void refreshDownloads()) : undefined;
+    const stops = [unfollow, followConnection(), watchForUpdates(), watchSmoothness()];
+    return () => {
+      forget?.();
+      stops.forEach((stop) => stop());
+    };
   }, []);
 
   useEffect(() => {
-    if (isReady) SplashScreen.hide();
+    if (!isReady) return;
+    showApp();
+    return watchMixes();
   }, [isReady]);
 
   // Nothing is drawn under the fully open player: half the work for the graphics chip.
@@ -87,6 +104,7 @@ export default function RootLayout() {
                 >
                   <Beside>
                     <Stack
+                      screenLayout={guarded}
                       screenOptions={{
                         headerShown: false,
                         animation: 'ios_from_right',
@@ -108,6 +126,30 @@ export default function RootLayout() {
       </QueryClientProvider>
     </GestureHandlerRootView>
   );
+}
+
+/** What lies over the pages has broken. The music plays on, and everything can be put together anew. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(showApp, []);
+  return (
+    <View style={[styles.root, styles.broken]}>
+      <Failure
+        error={error}
+        onRetry={() => {
+          shutAll();
+          void retry();
+        }}
+      />
+    </View>
+  );
+}
+
+/** What was open when it broke must not break it again. */
+function shutAll() {
+  useSheet.setState(useSheet.getInitialState());
+  usePlayerView.setState(usePlayerView.getInitialState());
+  openness.set(0);
+  stopChoosing();
 }
 
 function Edges({ children }: { children: ReactNode }) {
@@ -156,5 +198,6 @@ function Links() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.background },
+  broken: { justifyContent: 'center' },
   fill: { flex: 1 },
 });

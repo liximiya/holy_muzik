@@ -4,6 +4,7 @@ package io.github.liximiya.holyplayer
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -55,3 +56,8 @@ internal val Context.connectivity: ConnectivityManager
 internal fun Context.isMetered(): Boolean = connectivity.isActiveNetworkMetered
 
 internal fun Context.isOnline(): Boolean = connectivity.activeNetwork != null
+
+/** Android itself has reached the internet through the network it is connected to. */
+internal fun Context.hasInternet(): Boolean =
+  connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true

@@ -98,6 +98,8 @@ export const lyrics = sqliteTable('lyrics', {
   soundMs: integer('sound_ms'),
   /** The user has moved the words by hand: they come later by so much. */
   shiftMs: integer('shift_ms').notNull().default(0),
+  /** The app has listened to the song and knows that the words are in their place. */
+  isHeard: integer('is_heard', { mode: 'boolean' }).notNull().default(false),
 });
 
 /** What was asked to be downloaded. Progress and files belong to the native player. */
@@ -106,4 +108,50 @@ export const downloads = sqliteTable('downloads', {
     .primaryKey()
     .references(() => tracks.id),
   addedAt: integer('added_at').notNull(),
+});
+
+/**
+ * What the user has said outright: an artist to hear more of, an artist or a song never to be
+ * offered again. `id` is `artist:` with the key of the name, or `song:` with the id of the song.
+ */
+export const opinions = sqliteTable('opinions', {
+  id: text('id').primaryKey(),
+  verdict: text('verdict').$type<Verdict>().notNull(),
+  /** Whom or what it is about, as it was written there. */
+  name: text('name').notNull(),
+  artworkUrl: text('artwork_url'),
+  saidAt: integer('said_at').notNull(),
+});
+
+/** `sought`: an artist found in the search and opened. The weakest of the three. */
+export type Verdict = 'more' | 'sought' | 'never';
+
+/** What the user has changed about the songs of the phone. The files themselves stay as they were. */
+export const phoneSongs = sqliteTable('phone_songs', {
+  trackId: text('track_id').primaryKey(),
+  title: text('title'),
+  artist: text('artist'),
+  /** A picture the user has chosen: a file of the app. */
+  ownCover: text('own_cover'),
+  /** Taken out of the app. */
+  isHidden: integer('is_hidden', { mode: 'boolean' }).notNull().default(false),
+});
+
+/** Playlists the app has put together for the user: ready at once, without a connection as well. */
+export const mixes = sqliteTable('mixes', {
+  id: text('id').primaryKey(),
+  madeAt: integer('made_at').notNull(),
+  /** The artists it has grown out of, as JSON. */
+  names: text('names').notNull(),
+  artworkUrl: text('artwork_url'),
+  /** Its songs, as JSON. */
+  tracks: text('tracks').notNull(),
+});
+
+/** Who is like whom and what is listened to together, as services have answered. */
+export const advice = sqliteTable('advice', {
+  id: text('id').primaryKey(),
+  askedAt: integer('asked_at').notNull(),
+  /** JSON. */
+  answer: text('answer').notNull(),
 });

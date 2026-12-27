@@ -35,6 +35,9 @@ internal class ResolvedStream(
     .toString()
 
   companion object {
+    /** "track/service/format" is the name of a whole file. The pieces of a song have one more part. */
+    fun isPiece(key: String): Boolean = key.count { it == '/' } > 2
+
     fun fromJson(text: String): ResolvedStream = JSONObject(text).let { json ->
       ResolvedStream(
         url = json.getString("url"),
@@ -61,6 +64,8 @@ internal object StreamResolver {
     val event: Map<String, Any?>,
     val trackId: String,
     val onResult: (Result<ResolvedStream>) -> Unit,
+    /** Comes when nobody has answered for too long. */
+    val giveUp: Runnable,
   ) {
     var isSent = false
   }
@@ -83,8 +88,10 @@ internal object StreamResolver {
     onResult: (Result<ResolvedStream>) -> Unit,
   ): Int {
     val id: Int
+    val giveUp: Runnable
     synchronized(this) {
       id = ++lastId
+      giveUp = Runnable { reject(id, "network", "No answer from the app") }
       val event = mapOf(
         "requestId" to id,
         "track" to track,
@@ -92,9 +99,9 @@ internal object StreamResolver {
         "retry" to failed.remove(trackId),
         "isMetered" to context.isMetered(),
       )
-      requests[id] = Request(event, trackId, onResult)
+      requests[id] = Request(event, trackId, onResult, giveUp)
     }
-    main.postDelayed({ reject(id, "network", "No answer from the app") }, id, TIMEOUT_MS)
+    main.postDelayed(giveUp, TIMEOUT_MS)
     if (sink == null) wakeJavaScript(context) else flush()
     return id
   }
@@ -120,8 +127,8 @@ internal object StreamResolver {
     finish(id) { Result.failure(ResolveException(it.trackId, code, message)) }
 
   fun cancel(id: Int) {
-    synchronized(this) { requests.remove(id) }
-    main.removeCallbacksAndMessages(id)
+    val request = synchronized(this) { requests.remove(id) } ?: return
+    main.removeCallbacks(request.giveUp)
   }
 
   /** The last stream of this track did not play: the next request must return another one. */
@@ -152,7 +159,7 @@ internal object StreamResolver {
 
   private fun finish(id: Int, result: (Request) -> Result<ResolvedStream>) {
     val request = synchronized(this) { requests.remove(id) } ?: return
-    main.removeCallbacksAndMessages(id)
+    main.removeCallbacks(request.giveUp)
     request.onResult(result(request))
   }
 
@@ -160,7 +167,7 @@ internal object StreamResolver {
    * Playback can be started from headphones, and a download continued by the system,
    * while no screen is open. Load the JavaScript part without showing anything.
    */
-  private fun wakeJavaScript(context: Context) {
+  fun wakeJavaScript(context: Context) {
     main.post {
       val host = (context.applicationContext as? ReactApplication)?.reactHost
       if (host != null && host.currentReactContext == null) host.start()

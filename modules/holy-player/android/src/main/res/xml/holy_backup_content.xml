@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the user has gathered and chosen. Songs do not go: with more than 25 MB nothing at all is kept. -->
+<full-backup-content>
+  <include domain="file" path="SQLite/" />
+  <include domain="file" path="mmkv/" />
+  <include domain="file" path="pictures/" />
+  <include domain="file" path="queue.json" />
+  <include domain="sharedpref" path="holy_likes.xml" />
+  <include domain="sharedpref" path="holy_look.xml" />
+  <include domain="sharedpref" path="holy_player.xml" />
+</full-backup-content>

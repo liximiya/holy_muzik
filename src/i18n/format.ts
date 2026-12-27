@@ -10,6 +10,14 @@ export function pluralForm(language: 'ru' | 'en', count: number): number {
   return ones >= 2 && ones <= 4 ? 1 : 2;
 }
 
+/** A television is not called a phone. The two Russian words have the same endings. */
+export function forTelevision(text: string): string {
+  return text
+    .replace(/телефон/g, 'телевизор')
+    .replace(/Телефон/g, 'Телевизор')
+    .replace(/\bphone\b/gi, 'TV');
+}
+
 export function format(language: 'ru' | 'en', message: string, params?: MessageParams): string {
   if (!params) return message;
   let text = message;

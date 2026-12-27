@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  New versions of the app come from GitHub, and Android 7.0 does not know yet who vouches for it.
+  Every later version of Android trusts this certificate by itself.
+-->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false">
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="@raw/isrg_root_x1" />
+    </trust-anchors>
+  </base-config>
+</network-security-config>

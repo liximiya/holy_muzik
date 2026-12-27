@@ -1,22 +1,33 @@
 import HolyPlayer, { type PlayerState } from 'holy-player';
 import { AppState } from 'react-native';
 
-import { addToHistory } from '@/db/library';
-import { artworkAt } from '@/lib/artwork';
+import { prepareDatabase } from '@/db/client';
+import { addToHistory, savedTrack } from '@/db/library';
+import { silenceKey } from '@/i18n';
 import { refreshLibrary } from '@/lib/queryClient';
 import { shuffled } from '@/lib/random';
 import { showToast } from '@/lib/toast';
+import { wait } from '@/lib/wait';
 import type { Track } from '@/providers/types';
-import { PLAYER_COVER_PX, provideArtwork } from '@/services/artwork';
-import { streamTracks } from '@/services/stream';
-import { useDownloads } from '@/store/downloads';
-import { toggleLike, useLikes } from '@/store/likes';
-import { currentPosition, selectTrack, usePlayer, type PlayerStore, type RepeatMode } from '@/store/player';
+import { playerCover, provideArtwork } from '@/services/artwork';
+import { songsAtHand, streamTracks } from '@/services/stream';
+import { songsFor } from '@/services/taste/suggest';
+import { isAtHand, useDownloads } from '@/store/downloads';
+import { changeLikes, loadLikes, useLikes } from '@/store/likes';
+import {
+  currentPosition,
+  selectIsOffline,
+  selectTrack,
+  usePlayer,
+  type PlayerStore,
+  type RepeatMode,
+} from '@/store/player';
 import { openPlayer } from '@/store/playerView';
 import { useSettings } from '@/store/settings';
 import { readJson, writeJson } from '@/store/storage';
 
 import { createListeningCounter } from './listening';
+import { nextAtHand, without } from './queue';
 import { similarTracks } from './similar';
 
 /**
@@ -36,7 +47,7 @@ let expected: { index: number; until: number } | null = null;
 /** The cover for the notification and the widgets. */
 function coverOf(track: Track): string | undefined {
   const { cover } = useDownloads.getState().items[track.id] ?? {};
-  return cover ?? artworkAt(track.artworkUrl, PLAYER_COVER_PX);
+  return cover ?? playerCover(track.artworkUrl);
 }
 
 function pack(tracks: readonly Track[]): string {
@@ -66,12 +77,14 @@ export interface PlayOptions {
   title?: string;
   shuffle?: boolean;
   isStream?: boolean;
+  /** Not the user but the app has put this list together. */
+  isOffered?: boolean;
 }
 
 export async function playTracks(
   tracks: readonly Track[],
   index = 0,
-  { title, shuffle = false, isStream = false }: PlayOptions = {},
+  { title, shuffle = false, isStream = false, isOffered = false }: PlayOptions = {},
 ): Promise<void> {
   if (tracks.length === 0) return;
   let queue = [...tracks];
@@ -82,11 +95,13 @@ export async function playTracks(
   }
   similarTo = null;
   lastHeard = null;
+  chosenId = shuffle || index === 0 ? null : (tracks[index]?.id ?? null);
   expect(start, 0, {
     queue,
     originalQueue: shuffle ? [...tracks] : null,
     queueTitle: title ?? null,
     isStream,
+    isOffered,
     similarFrom: null,
   });
   const isFirst = !isQueueLoaded;
@@ -148,6 +163,12 @@ export async function skipTo(index: number): Promise<void> {
   expect(index);
   if (!isQueueLoaded) return loadSavedQueue(true);
   await HolyPlayer.skipTo(index);
+}
+
+/** The user wants this very song. */
+export async function choose(index: number): Promise<void> {
+  chosenId = usePlayer.getState().queue[index]?.id ?? null;
+  await skipTo(index);
 }
 
 export async function next(): Promise<void> {
@@ -249,6 +270,68 @@ export async function removeFromQueue(at: number): Promise<void> {
   if (isQueueLoaded) await HolyPlayer.remove(at);
 }
 
+/** From here on the songs in the queue are not the user's own choice. */
+function offeredFrom({ queue, isStream, isOffered, similarFrom }: PlayerStore): number {
+  return isStream || isOffered ? 0 : (similarFrom ?? queue.length);
+}
+
+/** Whether the app, and not the user, has chosen the present song. */
+export const selectIsOffered = (state: PlayerStore) => state.index >= offeredFrom(state);
+
+/** Puts other songs after the first `kept` ones. What is playing goes on without a break. */
+async function replaceRest(kept: number, tracks: readonly Track[]): Promise<void> {
+  const { queue, index } = usePlayer.getState();
+  const changed = [...queue.slice(0, kept), ...tracks];
+  usePlayer.setState({ queue: changed });
+  saveQueue();
+  if (isQueueLoaded) await HolyPlayer.reorder(pack(changed), index);
+}
+
+/** The user does not want to be offered some songs: those that are still to come go away, and so does the present one. */
+export async function leaveOut(isRefused: (track: Track) => boolean): Promise<void> {
+  const state = usePlayer.getState();
+  const { queue, index } = state;
+  const first = Math.max(index + 1, offeredFrom(state));
+  const rest = queue.slice(first);
+  const good = rest.filter((track) => !isRefused(track));
+  if (good.length < rest.length) await replaceRest(first, good);
+  const current = queue[index];
+  if (!current || !selectIsOffered(state) || !isRefused(current)) return;
+  if (usePlayer.getState().queue.length > index + 1) await next();
+  else await pause();
+}
+
+/** A song has got another name or cover. */
+export async function describeInQueue(track: Track): Promise<void> {
+  const { queue, originalQueue } = usePlayer.getState();
+  if (!queue.some(({ id }) => id === track.id)) return;
+  const change = (tracks: Track[]) => tracks.map((item) => (item.id === track.id ? track : item));
+  usePlayer.setState({ queue: change(queue), originalQueue: originalQueue && change(originalQueue) });
+  saveQueue();
+  if (isQueueLoaded) await HolyPlayer.describe(pack([track]));
+}
+
+/** These songs are no longer in the app. If one of them is playing, the next one follows. */
+export async function dropFromQueue(ids: ReadonlySet<string>): Promise<void> {
+  const state = usePlayer.getState();
+  const left = without(ids, state);
+  if (!left) return;
+  const { queue, index, similarFrom, goesOn, isOver } = left;
+  const originalQueue = state.originalQueue && state.originalQueue.filter(({ id }) => !ids.has(id));
+  if (goesOn) {
+    usePlayer.setState({ queue, index, similarFrom, originalQueue });
+    expected = null;
+    saveQueue();
+    if (isQueueLoaded) await HolyPlayer.reorder(pack(queue), index);
+    return;
+  }
+  const isPlaying = state.wantsToPlay && !isOver;
+  expect(index, 0, { queue, similarFrom, originalQueue });
+  if (!isPlaying) usePlayer.setState({ wantsToPlay: false, status: 'idle' });
+  saveQueue();
+  if (isQueueLoaded) await HolyPlayer.setQueue(pack(queue), index, 0, isPlaying);
+}
+
 export async function moveInQueue(from: number, to: number): Promise<void> {
   const { queue, index } = usePlayer.getState();
   const moved = queue[from];
@@ -271,11 +354,11 @@ export async function setSleepTimer(minutes: number | 'end-of-track' | null): Pr
 
 // The saved queue
 
-type SavedQueue = Pick<PlayerStore, 'queue' | 'originalQueue' | 'queueTitle' | 'isStream'>;
+type SavedQueue = Pick<PlayerStore, 'queue' | 'originalQueue' | 'queueTitle' | 'isStream' | 'isOffered'>;
 
 function saveQueue(): void {
-  const { queue, originalQueue, queueTitle, isStream } = usePlayer.getState();
-  writeJson('player.queue', { queue, originalQueue, queueTitle, isStream } satisfies SavedQueue);
+  const { queue, originalQueue, queueTitle, isStream, isOffered } = usePlayer.getState();
+  writeJson('player.queue', { queue, originalQueue, queueTitle, isStream, isOffered } satisfies SavedQueue);
   savePosition();
 }
 
@@ -326,6 +409,48 @@ function onState(state: PlayerState): void {
   });
   if (isOtherTrack || !state.isPlaying) savePosition();
   if (state.isPlaying || state.status === 'ended') void continueWithSimilar();
+  if (state.status === 'offline' && (before.status !== 'offline' || isOtherTrack)) {
+    void goOnOffline().catch(() => undefined);
+  }
+}
+
+/** The song the user has pointed at. Without a connection it is waited for. */
+let chosenId: string | null = null;
+/** The song that was left because it could not be played, and not because the user did not like it. */
+let failedId: string | null = null;
+/** The connection is often lost only for a moment… */
+const OUTAGE_MS = 4000;
+/** …but if it was not, then the next song does not wait for it again. */
+const CUT_OFF_MS = 10 * 60_000;
+let cutOffAt = 0;
+
+/** There is no connection, and the song whose turn has come is not on the phone: others from there play on. */
+async function goOnOffline(): Promise<void> {
+  const id = selectTrack(usePlayer.getState())?.id;
+  const isStuck = () => {
+    const now = usePlayer.getState();
+    return selectIsOffline(now) && selectTrack(now)?.id === id;
+  };
+  if (Date.now() - cutOffAt > CUT_OFF_MS) await wait(OUTAGE_MS);
+  if (id === undefined || !isStuck()) return;
+  // A song in the middle is another matter: it has been heard, and now there is no more of it.
+  if (id === chosenId && usePlayer.getState().positionMs < 1000) return;
+
+  let next = -1;
+  if (usePlayer.getState().isStream) {
+    const songs = await songsAtHand(usePlayer.getState().queue.slice(-REMEMBERED));
+    if (songs.length === 0 || !isStuck()) return;
+    next = usePlayer.getState().index + 1;
+    await replaceRest(next, songs);
+  } else {
+    const { queue, index, repeat } = usePlayer.getState();
+    next = nextAtHand(queue, index, repeat === 'all', isAtHand);
+    if (next < 0) return;
+  }
+  cutOffAt = Date.now();
+  failedId = id;
+  await skipTo(next);
+  showToast({ key: 'toast.offline' });
 }
 
 /** The track whose similar ones have already been looked for. */
@@ -346,6 +471,44 @@ function seedsOf({ queue, similarFrom }: Pick<PlayerStore, 'queue' | 'similarFro
   return [...new Set([chosen[chosen.length - 1], other])].filter((track): track is Track => !!track);
 }
 
+/** So many songs are a list with a character of its own, and not just a few songs one after another. */
+const LIST = 5;
+const LONGEST_LIST = 300;
+const BATCH = 20;
+
+/** What to play when the user's own choice is over. */
+async function songsAfter(state: Pick<PlayerStore, 'queue' | 'similarFrom'>): Promise<Track[]> {
+  const { queue, similarFrom } = state;
+  const played = queue.slice(-REMEMBERED);
+  const chosen = queue.slice(0, similarFrom ?? queue.length).slice(-LONGEST_LIST);
+  if (new Set(chosen.map(({ artist }) => artist)).size >= LIST) {
+    const round = Math.floor((queue.length - chosen.length) / BATCH);
+    const found = await songsFor(chosen, round, played).catch(() => []);
+    if (found.length >= LIST) return found;
+  }
+  return similarTracks(seedsOf(state), played);
+}
+
+const STEER_AFTER_MS = 900;
+let turns = 0;
+
+/**
+ * The stream listens to the user too: after a skip or a like other songs come next. Only the very
+ * next one stays, because it may already be loaded.
+ */
+async function steer(): Promise<void> {
+  const turn = ++turns;
+  await wait(STEER_AFTER_MS);
+  const { isStream, queue, index } = usePlayer.getState();
+  // Whoever turns over several songs in a row has not finished speaking yet.
+  if (!isStream || turn !== turns) return;
+  const kept = queue.slice(0, index + 2);
+  const found = await streamTracks(kept.slice(-REMEMBERED));
+  const now = usePlayer.getState();
+  const isSame = now.isStream && now.index === index && now.queue[index]?.id === queue[index]?.id;
+  if (isSame && found.length > 0) await replaceRest(index + 2, found);
+}
+
 /** Prepares what to play after the last track while that track is still playing. */
 async function continueWithSimilar(): Promise<void> {
   const { queue, index, repeat, similarFrom, isStream } = usePlayer.getState();
@@ -355,10 +518,9 @@ async function continueWithSimilar(): Promise<void> {
   if (index < queue.length - 2) return;
   similarTo = last.id;
   try {
-    const played = queue.slice(-REMEMBERED);
     const found = isStream
-      ? await streamTracks(played)
-      : await similarTracks(seedsOf({ queue, similarFrom }), played);
+      ? await streamTracks(queue.slice(-REMEMBERED))
+      : await songsAfter({ queue, similarFrom });
     const now = usePlayer.getState();
     // The user may have started something else while the search was running.
     if (found.length === 0 || now.queue[now.queue.length - 1]?.id !== last.id) return;
@@ -370,7 +532,7 @@ async function continueWithSimilar(): Promise<void> {
     // when the next song starts, so come back a little later.
     if (similarTo !== last.id) return;
     similarTo = null;
-    if (usePlayer.getState().isPlaying) setTimeout(() => void continueWithSimilar(), LOOK_AGAIN_AFTER_MS);
+    if (usePlayer.getState().isPlaying) void wait(LOOK_AGAIN_AFTER_MS).then(continueWithSimilar);
   }
 }
 
@@ -401,14 +563,25 @@ async function checkClock(): Promise<void> {
   usePlayer.setState({ positionMs: state.positionMs, timestamp: state.timestamp });
 }
 
+/** The heart of the notification or of a widget. The app may have been woken just for this. */
+async function likeFromOutside(trackId: string, isLiked: boolean): Promise<void> {
+  await prepareDatabase();
+  const track = usePlayer.getState().queue.find(({ id }) => id === trackId) ?? (await savedTrack(trackId));
+  if (!track) return;
+  await changeLikes([track], isLiked);
+  // The list may have been read from the disk before this change.
+  await loadLikes();
+}
+
 /** Connects the screen to the player. Called once, when the app starts. */
 export function connectPlayer(): void {
   restoreQueue();
   HolyPlayer.addListener('onState', onState);
   HolyPlayer.addListener('onTrackFailed', ({ trackId, code }) => {
+    failedId = trackId;
     const track = usePlayer.getState().queue.find((item) => item.id === trackId);
     showToast({
-      key: code === 'network' ? 'error.network' : 'error.trackSkipped',
+      key: code === 'network' ? silenceKey() : 'error.trackSkipped',
       params: { title: track?.title ?? '' },
     });
   });
@@ -416,24 +589,28 @@ export function connectPlayer(): void {
     usePlayer.setState({ repeat: mode });
     savePosition();
   });
-  HolyPlayer.addListener('onLike', () => {
-    const track = selectTrack(usePlayer.getState());
-    if (track) void toggleLike(track);
+  HolyPlayer.addListener('onLike', ({ trackId, isLiked }) => {
+    void likeFromOutside(trackId, isLiked).catch(() => undefined);
   });
 
-  // The heart in the notification follows both the track and the list of likes.
+  // The heart in the notification and in the widgets follows both the track and the list of likes.
   const syncLike = () => {
-    if (!isQueueLoaded) return;
     const track = selectTrack(usePlayer.getState());
-    void HolyPlayer.setLiked(track !== undefined && useLikes.getState().ids.has(track.id));
+    const { ids, areKnown } = useLikes.getState();
+    if (track && areKnown) void HolyPlayer.setLiked(track.id, ids.has(track.id));
   };
   const countListening = createListeningCounter();
   usePlayer.subscribe((state, before) => {
     const listened = countListening(state, before);
-    if (listened) {
-      if (listened.kind !== 'skipped') lastHeard = listened.track;
+    const isSkipped = listened?.kind === 'skipped';
+    // The player itself goes on to the next song when one cannot be played.
+    if (listened && !(isSkipped && listened.track.id === failedId)) {
+      if (!isSkipped) lastHeard = listened.track;
       addToHistory(listened.track, listened.heardMs, listened.kind)
-        .then(() => refreshLibrary('history'))
+        .then(() => {
+          refreshLibrary('history');
+          return isSkipped ? steer() : undefined;
+        })
         .catch(() => undefined);
     }
     const track = selectTrack(state);
@@ -444,7 +621,12 @@ export function connectPlayer(): void {
     // A cover was added.
     if (track !== selectTrack(before) && track?.artworkUrl) saveQueue();
   });
-  useLikes.subscribe(syncLike);
+  useLikes.subscribe(({ ids }, before) => {
+    syncLike();
+    const track = selectTrack(usePlayer.getState());
+    const isNew = track && before.areKnown && ids.has(track.id) && !before.ids.has(track.id);
+    if (isNew) void steer().catch(() => undefined);
+  });
 
   let clock: ReturnType<typeof setInterval> | undefined;
   const watchClock = () => {

@@ -13,12 +13,12 @@ import { motion, size } from '@/theme';
 import { Drop } from './Drop';
 import { MiniPlayer } from './MiniPlayer';
 import { RailSong } from './RailSong';
-import { Tabs } from './Tabs';
+import { RAIL_CORNER, Tabs } from './Tabs';
 
 /** So far out of the screen both drops go when a page needs all of it, or something else their place. */
 const LEAVING = 90;
 /** There the user finishes something or gives it up, and nothing may lead elsewhere. */
-const ALONE = ['cover', 'likes', 'whole'];
+const ALONE = ['cover', 'likes', 'whole', 'taste'];
 
 export function useIsAlone(): boolean {
   const segments: readonly string[] = useSegments();
@@ -79,9 +79,9 @@ export function Dock() {
           style={[styles.depth, { height: bottom + size.tabs + size.mini }, depth]}
         />
       )}
-      <ZoneView isShut={isCovered || isAway} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+      <ZoneView isAside isShut={isCovered || isAway} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
         <Animated.View style={[styles.piece, tabs, below]}>
-          <Drop>
+          <Drop corner={isRail ? RAIL_CORNER : undefined}>
             <Tabs width={tabs.width} height={tabs.height} isUpright={isRail} />
           </Drop>
         </Animated.View>

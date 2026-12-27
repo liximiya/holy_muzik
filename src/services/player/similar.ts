@@ -13,6 +13,7 @@ import {
 import { providers } from '@/providers/registry';
 import { findMatches } from '@/providers/SourceResolver';
 import type { IMusicProvider, SourceId, Track } from '@/providers/types';
+import { isRefusedBy, refusals } from '@/services/taste/portrait';
 import { isSourceEnabled } from '@/store/settings';
 
 /** Services asked about any song. The song's own service is always asked as well. */
@@ -46,7 +47,8 @@ export async function similarTracks(
   if (failure && (isAbortError(failure.reason) || answers.every(({ tracks }) => tracks.length === 0))) {
     throw failure.reason;
   }
-  return mixRadio(seeds, answers, avoid, await tasteOf());
+  const [taste, never] = await Promise.all([tasteOf(), refusals()]);
+  return mixRadio(seeds, answers, avoid, taste, { isRefused: isRefusedBy(never) });
 }
 
 /** The same song on another service, or for a fan-made version the song it was made of. */
@@ -70,6 +72,7 @@ interface MixOptions {
   random?: () => number;
   /** Lets in remixes and slowed songs too: for some music they are the point. */
   isAnyVersion?: boolean;
+  isRefused?: (track: Track) => boolean;
 }
 
 export function mixRadio(
@@ -77,7 +80,7 @@ export function mixRadio(
   answers: readonly Answer[],
   avoid: readonly Track[],
   taste: Taste,
-  { random = Math.random, isAnyVersion = false }: MixOptions = {},
+  { random = Math.random, isAnyVersion = false, isRefused = () => false }: MixOptions = {},
 ): Track[] {
   const keysOf = (track: Track) => splitArtists(track.artist).map(artistKey);
 
@@ -105,6 +108,7 @@ export function mixRadio(
   const played = [...avoid, ...seeds].map(({ title }) => songName(title));
   const versions = new Set(seeds.flatMap(({ title }) => versionsOf(title)));
   const waiting = ranked
+    .filter((track) => !isRefused(track))
     .filter(
       ({ id, title, durationMs }) =>
         !taste.skipped.has(id) &&

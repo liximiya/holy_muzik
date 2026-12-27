@@ -4,9 +4,11 @@ import { artistKey, isSameSong, namesInside, songName, type Answer } from '@/pro
 import type { SourceId, Track } from '@/providers/types';
 
 vi.mock('@/db/library', () => ({ tasteOf: vi.fn() }));
+vi.mock('@/db/taste', () => ({ allOpinions: vi.fn(), careByArtist: vi.fn() }));
 vi.mock('@/store/settings', () => ({ isSourceEnabled: () => true }));
 
 const { mixRadio } = await import('@/services/player/similar');
+const { isRefusedBy } = await import('@/services/taste/portrait');
 
 let number = 0;
 const song = (artist: string, title: string, source: SourceId = 'youtube', seconds = 200): Track => ({
@@ -111,5 +113,20 @@ describe('mixRadio', () => {
       skipped: new Set([skipped.id]),
     });
     expect(queue).toEqual(['C - Gamma', 'Boring - Omega']);
+  });
+
+  it('never offers what the user has refused', () => {
+    const found = [song('B', 'Beta'), song('C & Boring', 'Gamma'), song('D', 'Delta')];
+    const isRefused = isRefusedBy(new Set(['song:b|beta', 'artist:boring']));
+    const queue = mixRadio([seed], [answer(found)], [], NO_TASTE, { random: () => 0.5, isRefused });
+    expect(queue.map(({ title }) => title)).toEqual(['Delta']);
+  });
+
+  it('knows a refused band by its whole name', () => {
+    const isRefused = isRefusedBy(new Set([`artist:${artistKey('Король и Шут')}`]));
+    expect(isRefused({ artist: 'Король и Шут', title: 'Лесник' })).toBe(true);
+    expect(isRefused({ artist: 'Баста, Король и Шут', title: 'Вместе' })).toBe(true);
+    expect(isRefused({ artist: 'Баста', title: 'Вместе (feat. Король и Шут)' })).toBe(true);
+    expect(isRefused({ artist: 'Шут', title: 'Лесник' })).toBe(false);
   });
 });

@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import com.facebook.react.common.annotations.UnstableReactNativeAPI
@@ -70,6 +71,10 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
   private var isFlying = false
   private var isWatching = false
 
+  /** The button is gone, and the next one is being looked for: the light stays and then flies on from here. */
+  private var isWaiting = false
+  private val stopWaiting = Runnable { if (isWaiting) hide() }
+
   /** The middle button of the remote is down, and the ring closes around the button on the screen. */
   private var isHeld = false
   private var grip = 0f
@@ -77,8 +82,10 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
   override fun onGlobalFocusChanged(oldFocus: View?, newFocus: View?) {
     // Android would draw a pale square over the button.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) newFocus?.defaultFocusHighlightEnabled = false
+    if (newFocus == null && isWatching && !root.isInTouchMode) return linger()
     if (newFocus == null || root.isInTouchMode || isPage(newFocus)) return hide()
-    val isSeen = button?.get() != null && !shown.rect.isEmpty
+    isWaiting = false
+    val isSeen = !shown.rect.isEmpty
     button = WeakReference(newFocus)
     locate(newFocus)
     if (isSeen) from.set(shown) else spread()
@@ -89,6 +96,12 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
       root.viewTreeObserver.addOnPreDrawListener(this)
     }
     root.invalidate()
+  }
+
+  private fun linger() {
+    isWaiting = true
+    root.removeCallbacks(stopWaiting)
+    root.postDelayed(stopWaiting, PATIENCE)
   }
 
   /** The first light comes from a slightly larger ring. */
@@ -106,6 +119,7 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
     if (button == null) return
     button = null
     isFlying = false
+    isWaiting = false
     if (isWatching) {
       isWatching = false
       root.viewTreeObserver.removeOnPreDrawListener(this)
@@ -119,6 +133,7 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
 
   /** Buttons move: pages scroll, sheets rise. The light keeps up with them. */
   override fun onPreDraw(): Boolean {
+    if (isWaiting) return true
     val button = button?.get()
     if (button == null || !button.isAttachedToWindow || !button.isShown) {
       hide()
@@ -157,8 +172,23 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
     invalidateSelf()
   }
 
+  /** Words are typed into a part of the field, but what one sees is the whole piece of glass. */
+  private fun frameOf(focused: View): View {
+    val field = focused.parent as? ViewGroup ?: return focused
+    return if (focused is EditText && glassUnder(field) != null) field else focused
+  }
+
+  private fun glassUnder(view: ViewGroup): GlassView? {
+    for (index in 0 until view.childCount) {
+      val glass = view.getChildAt(index) as? GlassView
+      if (glass?.width == view.width) return glass
+    }
+    return null
+  }
+
   /** Where the button is in the window, with everything that moves or scales it on the way. */
-  private fun locate(button: View) {
+  private fun locate(focused: View) {
+    val button = frameOf(focused)
     val area = wanted.rect
     area.set(0f, 0f, button.width.toFloat(), button.height.toFloat())
     wanted.radius = radiusOf(button)
@@ -181,12 +211,8 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
       ?.resolve(half * 2 / density) ?: 0f
     if (own > 0) return minOf(own * density, half)
     // Often the shape is that of the glass which lies under the words.
-    if (view is ViewGroup) {
-      for (index in 0 until view.childCount) {
-        val glass = view.getChildAt(index) as? GlassView ?: continue
-        if (glass.width == view.width) return minOf(glass.radius * density, half)
-      }
-    }
+    val glass = (view as? ViewGroup)?.let(::glassUnder)
+    if (glass != null) return minOf(glass.radius * density, half)
     // A sign without anything around it.
     val isRound = abs(view.width - view.height) < 6 * density && half < 40 * density
     return if (isRound) half else minOf(PLAIN * density, half)
@@ -213,6 +239,9 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
     /** In milliseconds. The arrow may be held down, and the next button must not wait. */
     private const val FLIGHT = 190f
 
+    /** How long the light stays where a button was, in milliseconds. */
+    private const val PATIENCE = 120L
+
     /** Between the button and the light, in points. */
     private const val GAP = 3f
 
@@ -226,6 +255,9 @@ internal class FocusLight private constructor(private val root: ViewGroup) :
     private val GLOW = listOf(22f to 14, 14f to 22, 8f to 38, 2.4f to 245)
 
     private var last: WeakReference<FocusLight>? = null
+
+    /** Where the button is on the screen that the arrows stand on, or have just stood on. */
+    fun place(): RectF? = last?.get()?.takeIf { it.button != null }?.let { RectF(it.wanted.rect) }
 
     /** The middle button of the remote has been pressed or let go. */
     fun hold(isDown: Boolean) {
