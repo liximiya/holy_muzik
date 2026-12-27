@@ -4,8 +4,8 @@
 
 # Holy
 
-An open-source music player for Android.
-One search over every service, lyrics that follow the song, music without internet. No accounts, no keys, no ads.
+An open-source music player for Android and Android TV.
+Searches several services at once, shows lyrics, plays offline. No account needed, no ads.
 
 [Download APK](../../releases/latest) · [Русский](README.md) · [Add your own source](docs/providers.md)
 
@@ -15,27 +15,19 @@ One search over every service, lyrics that follow the song, music without intern
 
 ## What it does
 
-- **Searches everywhere at once.** YouTube Music, SoundCloud, Yandex Music, Deezer, Apple Music, Audius and the files on your phone in one query. The best known song comes first, duplicates are merged into one row. Forgot the title? Type a line from the song, or select one in any app and tap Share → Holy.
-- **Plays what it finds.** If a service has no open audio or does not answer, the same recording is looked up elsewhere by artist, title and duration ±3 seconds.
-- **Learns your taste.** The app notices what you like, listen to the end, search for and skip, and makes out of it:
-  - "Finds of the week": 30 songs you have not heard yet, every Monday;
-  - daily mixes: up to six, each around its own part of your music;
-  - "My stream": endless music that turns after your skips and likes;
-  - suggestions under every playlist of yours.
-
-  Tired of a song or an artist? "Do not suggest", and they are gone. All of it is worked out on the phone itself.
-- **Moods, genres, decades.** From "Sad" and "Driving" to phonk and the nineties: one tap starts a fresh mix of the best playlists.
-- **Artist pages.** Songs, albums and singles, playlists, appearances, similar artists.
-- **Lyrics.** Lines light up as they are sung; tap a line to jump to it. The app listens to the song itself and puts the lines where the voice comes in, so they fit sped up and slowed versions too. The words come from YouTube Music, [LRCLIB](https://lrclib.net) and NetEase.
-- **Offline.** Songs, albums and playlists are downloaded together with their lyrics and covers. If the connection is lost on the way, the music goes on with what is downloaded.
-- **Moving in from other players.** Paste a link to a playlist, album or song, or press "Share → Holy" right in Spotify, YouTube or Shazam. Liked songs move over from SoundCloud, Deezer, Yandex Music and Spotify. For players without links there are plain lists and files: CSV, M3U, the archive with your data from Spotify.
-- **Library.** Your own playlists with any cover and any order, and two playlists can be joined into one. A long press selects several songs at once: for the queue, a playlist, your likes or downloads.
-- **Music on the phone.** Your own files play next to everything else and go into the same playlists. Their names, artists and covers can be corrected, and what you do not need can be hidden from the app or deleted.
-- **Fits into the system.** Like and repeat in the notification, lock screen, headphone buttons, pause on calls, sleep timer, volume levelling. Two widgets of any size; on the large one the lines of the song change together with the music.
-- **Coloured by the cover.** The artwork melts and flows over the whole screen, and the buttons and panels lie on it like glass.
-- **Welcomes you with an intro.** The wings open, the halo lights up, and you fly through it into the app. A tap skips it, and it can be turned off in the settings.
-- **Works on a television.** The same APK runs on Android TV: the arrows of the remote do everything, and the lines of the song run beside a large cover. Music is brought over from other players only on a phone.
-- **Adapts** to a small phone, a tablet and a turned screen. English and Russian.
+- Searches YouTube Music, SoundCloud, Yandex Music, Deezer, Apple Music, Audius and the files on your phone at once. You can also search by a line from a song.
+- If a service has no audio, the same recording is looked up on other services.
+- Recommendations based on your likes and listening: weekly finds, daily mixes, "My stream". Any song or artist can be excluded.
+- Playlists by mood, genre and decade.
+- Artist pages with songs, albums, singles and similar artists.
+- Lyrics with line highlighting. Tap a line to jump to it. Line timing is adjusted to the recording, including sped up and slowed versions.
+- Downloads of songs, albums and playlists with lyrics and covers.
+- Playlist import by link from Spotify, YouTube Music, SoundCloud, Deezer, Apple Music and Yandex Music. Liked songs can be imported from Spotify, SoundCloud, Deezer and Yandex Music. Lists and files work too: CSV, M3U, the Spotify data archive.
+- Your own playlists: cover, order of songs, merging two into one.
+- Music on the phone: edit the title, artist and cover, hide or delete a file.
+- Notification with like and repeat, lock screen, headphone buttons, sleep timer, volume levelling, two widgets.
+- Remote control on Android TV. Import from other players works only on a phone.
+- English and Russian, tablets and landscape mode.
 
 ## Where the music comes from
 
@@ -50,19 +42,23 @@ One search over every service, lyrics that follow the song, music without intern
 | Apple Music | ✓ | ✓ | from other services |
 | Spotify | no, needs an account | ✓ | from other services |
 
-The app does not break DRM. Spotify, Apple Music, Deezer and Yandex Music are used as catalogs: for search, covers and track lists.
+The app does not bypass DRM. Only search, covers and track lists are taken from Spotify, Apple Music, Deezer and Yandex Music.
 
-The services are asked through the same public addresses their own websites use. These are not official APIs and may change; when they do, the app needs an update. Any service can be switched off in the settings.
+The app uses the same public addresses as the websites of these services. They are not official APIs and may change. When that happens, the app needs an update. Any service can be turned off in the settings.
 
-The app collects nothing about you: likes, history and playlists stay on the phone. Only requests to the services themselves, to the libraries of lyrics and to GitHub for the number of the latest version leave it. Songs are listened to on the phone itself, and no sound is sent anywhere.
+Likes, history and playlists are stored only on the phone. Network requests go to the services, to the lyrics libraries (LRCLIB, NetEase) and to GitHub to check for a new version.
 
 ## Install
 
-Get the APK from [Releases](../../releases/latest). Most phones need `arm64-v8a`; if unsure, take `universal`. Android 7.0 or newer. A television or a TV box mostly needs `armeabi-v7a`.
+Download the APK from [Releases](../../releases/latest). Android 7.0 or newer is required.
+
+- `arm64-v8a`: almost any phone
+- `armeabi-v7a`: TVs, TV boxes, old phones
+- `universal`: works everywhere but is larger
 
 ## Build it yourself
 
-You need Node.js 20+, JDK 17 and the Android SDK ([Android Studio](https://developer.android.com/studio) is the easiest way). No keys, no `.env` files.
+You need Node.js 20+, JDK 17 and the Android SDK (it comes with [Android Studio](https://developer.android.com/studio)). No keys or `.env` file are needed.
 
 ```bash
 git clone https://github.com/liximiya/holy_muzik.git
@@ -73,33 +69,25 @@ npx expo run:android                      # for development
 npx expo run:android --variant release    # a fast build for your phone
 ```
 
-Expo Go will not work: the app has its own native player.
+The app does not run in Expo Go because it uses its own native module.
 
-On Windows keep the project in a folder with a short path such as `C:\dev\holy_muzik`; Android tools dislike paths over 260 characters.
+On Windows keep the project in a folder with a short path such as `C:\dev\holy_muzik`. The build fails with paths over 260 characters.
 
 `./gradlew assembleRelease -PholySplitApk=true` in `android` makes a separate APK for each processor. To sign with your own key put `holyKeystoreFile`, `holyKeystorePassword`, `holyKeyAlias` and `holyKeyPassword` into `~/.gradle/gradle.properties`, never into the repository.
 
 ## How it works
 
-- `src/app` screens (Expo Router)
-- `src/components` what they are made of: `player`, `dock` (mini player and tabs), `home`, `search`, `library`, `ui`
-- `src/providers` music sources and `SourceResolver`, which merges results and finds replacements
-- `src/services` player, stream, lyrics, downloads, import
-- `src/store` state (zustand), `src/db` database (SQLite + Drizzle)
-- `modules/holy-player` the native module in Kotlin, on Media3: sound, downloads, notification, widgets, light
+- `src/app`: screens (Expo Router)
+- `src/components`: parts of the screens
+- `src/providers`: music sources and `SourceResolver`, which merges search results and finds replacements
+- `src/services`: queue, recommendations, lyrics, downloads, import
+- `src/store`: state (zustand)
+- `src/db`: database (SQLite and Drizzle)
+- `modules/holy-player`: native module in Kotlin and Media3 with audio, downloads, notification and widgets
 
-The player asks for a song's audio only when it is about to play. `SourceResolver` tries the song's own service, then what was found before, then searches the rest. If a stream does not play, the next option follows without stopping the music.
+The audio address is requested right before a song starts. `SourceResolver` tries the service the song came from, then earlier matches, then searches the other services. If one option does not play, the next one is used.
 
-## Slow phones
-
-- Music plays entirely in native code while JavaScript sleeps.
-- Songs load in three-minute portions, so the radio rests in between.
-- Played songs are replayed from disk.
-- The living backdrop is worked out as a picture of a few thousand points, comes to rest without music and is not drawn when nobody sees it.
-- The light around the button is drawn only while it is visible and music plays; on slow phones it is painted in advance and merely breathes.
-- Progress is updated twice a second and only on screen.
-- Real blur switches itself on only on powerful phones with Android 12 or newer.
-- In the background the app frees its memory by itself, so that the system does not stop the music.
+Music plays in native code, so JavaScript does not run in the background. Songs load in three-minute parts, and played songs are read from disk. On slow phones the blur and some animations are off.
 
 ## Contributing
 
@@ -108,8 +96,8 @@ npm run check       # types, linter, tests
 npm run test:live   # checks the services over the real network
 ```
 
-A new source is the easiest way to start: one class and one line, [here is the guide](docs/providers.md) (in Russian).
+See [docs/providers.md](docs/providers.md) (in Russian) for how to add a music source.
 
 ## License
 
-[MIT](LICENSE). Made for personal use. Rights to the music belong to its authors, service names belong to their owners, with whom this project is not affiliated.
+[MIT](LICENSE). Rights to the music belong to its authors, service names belong to their owners. The project is not affiliated with them.
