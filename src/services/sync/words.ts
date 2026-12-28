@@ -1,5 +1,4 @@
-import type { Library, SharedLyrics } from '@/db/sync';
-import type { Track } from '@/providers/types';
+import type { Library, SharedLyrics, SharedSong } from '@/db/sync';
 
 /** What a television or a computer asks the phone, and what it answers. */
 export interface Questions {
@@ -11,12 +10,14 @@ export interface Questions {
       library: Library;
       /** Playlists whose picture the phone wants to have. */
       covers: string[];
-      downloads: { track: Track; addedAt: number }[];
+      downloads: SharedSong[];
       stamp: string;
     },
   ];
   covers: [question: { uids: string[] }, answer: { covers: SharedCover[] }];
   take: [question: { covers: SharedCover[] }, answer: { stamp: string }];
+  /** Covers of the files of the phone, in base64. Only a phone that has told about `looks` knows this. */
+  looks: [question: { ids: string[] }, answer: { pictures: Record<string, string> }];
   lyrics: [question: { ids: string[] }, answer: { lyrics: SharedLyrics[] }];
 }
 

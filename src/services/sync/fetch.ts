@@ -7,11 +7,12 @@ import { download } from '@/services/downloads';
 import { updateDownloads, useDownloads } from '@/store/downloads';
 import { readJson, writeJson } from '@/store/storage';
 
-import { readCovers, stampHere, takeCovers, takeLibrary } from './library';
+import { missingLooks, readCovers, stampHere, takeCovers, takeLibrary, takeLooks } from './library';
 import type { Questions, Stage } from './words';
 
-/** Words of so many songs come at once. */
+/** Words of so many songs come at once, and so many pictures. */
 const WORDS = 100;
+const LOOKS = 4;
 
 const memoryOf = (peer: string) => `sync.${peer}`;
 
@@ -39,11 +40,20 @@ export async function syncWith(peer: string, onStage: (stage: Stage) => void): P
 
   onStage({ stage: 'library' });
   const theirs = await ask(peer, 'merge', { library: await readLibrary() });
-  const { songs, covers } = await takeLibrary(theirs.library, true);
+  const { songs, covers, renewed } = await takeLibrary(theirs.library, true);
   if (covers.length > 0) await takeCovers((await ask(peer, 'covers', { uids: covers })).covers);
   let there = theirs.stamp;
   if (theirs.covers.length > 0) {
     there = (await ask(peer, 'take', { covers: await readCovers(theirs.covers) })).stamp;
+  }
+  // The words of a song that is called differently now may be other ones as well.
+  for (let i = 0; i < renewed.length; i += WORDS) {
+    await takeLyrics((await ask(peer, 'lyrics', { ids: renewed.slice(i, i + WORDS) })).lyrics);
+  }
+  const looks = await missingLooks(theirs.library);
+  for (let i = 0; i < looks.length; i += LOOKS) {
+    const part = looks.slice(i, i + LOOKS);
+    await takeLooks(part, (await ask(peer, 'looks', { ids: part.map(([id]) => id) })).pictures);
   }
   const isWhole = await bringSongs(peer, theirs.downloads, onStage);
   if (isWhole === 'full') return onStage({ stage: 'full' });

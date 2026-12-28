@@ -24,7 +24,7 @@ import { Touchable } from '@/components/ui/Touchable';
 import { useDock } from '@/hooks/useDock';
 import { errorKey, useT, type MessageKey } from '@/i18n';
 import { showToast } from '@/lib/toast';
-import type { Track } from '@/providers/types';
+import { isReceived, type Track } from '@/providers/types';
 import { download, removeDownloads } from '@/services/downloads';
 import { playNext, playTracks } from '@/services/player/controller';
 import { removeSongs } from '@/services/playlists';
@@ -150,7 +150,7 @@ function Actions({
           });
 
   const mine = songs.filter(({ source }) => source !== 'local');
-  const areOfPhone = mine.length === 0 && songs.length > 0;
+  const areOfPhone = mine.length === 0 && songs.length > 0 && !songs.some(isReceived);
   const actions: (Action | false)[] = [
     { icon: Play, title: 'choice.play', isFilled: true, onPress: act(() => playTracks(songs, 0, { title })) },
     {

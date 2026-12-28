@@ -391,6 +391,8 @@ class HolyPlayerModule : Module(), Engine.Listener {
       Sync.fetch(peer, trackId) { promise.settle(it) }
     }.runOnQueue(network)
 
+    AsyncFunction("syncOffer") { songs: String -> Sync.offer(songs) }.runOnQueue(network)
+
     AsyncFunction("syncAnswer") { peer: String, id: Int, text: String?, error: String? ->
       Sync.answer(peer, id, text, error)
       Unit
@@ -598,6 +600,7 @@ class HolyPlayerModule : Module(), Engine.Listener {
       activities.getMemoryInfo(memory)
       val windows = context.getSystemService(WindowManager::class.java)
       mapOf(
+        "id" to Sync.nameOutside(context),
         "sdk" to Build.VERSION.SDK_INT,
         "ramMb" to (memory.totalMem / (1024 * 1024)).toInt(),
         "isLowRam" to activities.isLowRamDevice,

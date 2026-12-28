@@ -11,10 +11,12 @@ import {
   playlistById,
   removeFromPlaylist,
   renamePlaylist,
+  savedTrack,
   setLiked,
   setOwnCover,
 } from '@/db/library';
-import { coverOf, mergeLibrary, readLibrary, stampOf, takeCover } from '@/db/sync';
+import { describeTrack, forgetTracks, keepWords } from '@/db/phone';
+import { coverOf, mergeLibrary, readLibrary, sharedFiles, stampOf, takeCover } from '@/db/sync';
 import { allOpinions, forgetOpinion, saveOpinion } from '@/db/taste';
 import { mergeOrder } from '@/lib/mergeOrder';
 import type { Track } from '@/providers/types';
@@ -49,9 +51,9 @@ async function on<T>(device: Device, work: () => Promise<T>): Promise<T> {
 
 /** As the two devices do it: the television tells everything it has, and the phone answers. */
 async function sync() {
-  const theirs = await on(tv, readLibrary);
+  const theirs = await on(tv, () => readLibrary());
   const toPhone = await on(phone, () => mergeLibrary(theirs, { follows: false }));
-  const ours = await on(phone, readLibrary);
+  const ours = await on(phone, () => readLibrary());
   const toTv = await on(tv, () => mergeLibrary(ours, { follows: true }));
   return { toPhone, toTv };
 }
@@ -94,7 +96,7 @@ describe('two devices', () => {
     const { toPhone, toTv } = await sync();
     const liked = await on(phone, likedIds);
     expect(new Set(liked)).toEqual(new Set([a.id, b.id, c.id]));
-    expect((await on(tv, readLibrary)).likes).toEqual((await on(phone, readLibrary)).likes);
+    expect((await on(tv, () => readLibrary())).likes).toEqual((await on(phone, () => readLibrary())).likes);
     expect(await on(tv, listsOf)).toEqual(await on(phone, listsOf));
     expect(await on(tv, listsOf)).toHaveLength(2);
     expect(toPhone.songs).toBe(2);
@@ -188,20 +190,97 @@ describe('two devices', () => {
     expect(await on(phone, listsOf)).toEqual([['Road', [a.id, own.id, b.id, c.id]]]);
   });
 
+  describe('with the files of the phone', () => {
+    const file = (n: string, title = n): Track => ({
+      id: `local:${n}`,
+      source: 'local',
+      sourceId: n,
+      title,
+      artist: 'Me',
+      artworkUrl: `content://${n}`,
+      durationMs: 1000,
+    });
+    async function exchange(me = 'aa') {
+      const theirs = await on(tv, () => readLibrary());
+      await on(phone, () => mergeLibrary(theirs, { follows: false, me }));
+      const ours = await on(phone, () => readLibrary(me));
+      return { ours, toTv: await on(tv, () => mergeLibrary(ours, { follows: true })) };
+    }
+    const tvSong = (id: string) => on(tv, () => savedTrack(id));
+
+    it('bring those the user has chosen, under a name of their own', async () => {
+      await on(phone, () => setLiked([file('7', 'My name')], true));
+      await on(phone, () => createPlaylist('Road', [a, file('8'), b]));
+      await on(phone, () => addToHistory(file('9'), 1000, 'chosen'));
+      // The television has another file with the same number.
+      await on(tv, () => setLiked([file('7', 'Of the television')], true));
+      const { ours } = await exchange();
+      expect(ours.looks).toEqual({ 'local:@aa.7': 'content://7', 'local:@aa.8': 'content://8' });
+      expect(await tvSong('local:@aa.7')).toMatchObject({ title: 'My name', sourceId: '@aa.7' });
+      expect((await tvSong('local:@aa.7'))?.artworkUrl).toBeUndefined();
+      expect(await tvSong('local:7')).toMatchObject({ title: 'Of the television' });
+      expect(await tvSong('local:@aa.9')).toBeUndefined();
+      expect(await on(tv, listsOf)).toEqual([['Road', [a.id, 'local:@aa.8', b.id]]]);
+      const files = await on(phone, () => sharedFiles('aa'));
+      expect(files.map(({ own, track }) => [own, track.id]).sort()).toEqual([
+        ['local:7', 'local:@aa.7'],
+        ['local:8', 'local:@aa.8'],
+      ]);
+    });
+
+    it('know them again when they come back', async () => {
+      await on(phone, () => setLiked([file('7')], true));
+      await exchange();
+      await on(tv, async () => createPlaylist('Mine', [(await savedTrack('local:@aa.7'))!, c]));
+      await exchange();
+      expect(ids((await on(phone, () => readLibrary())).tracks)).toEqual([c.id]);
+      expect(await on(phone, listsOf)).toEqual([['Mine', ['local:7', c.id]]]);
+      expect((await on(phone, () => savedTrack('local:7')))?.artworkUrl).toBe('content://7');
+      expect(await on(phone, () => savedTrack('local:@aa.7'))).toBeUndefined();
+    });
+
+    it('do not go to another phone', async () => {
+      await on(phone, () => setLiked([file('7')], true));
+      await exchange();
+      const theirs = await on(tv, () => readLibrary());
+      const other = openDatabase();
+      migrate(other.sqlite);
+      await on(other, () => mergeLibrary(theirs, { follows: false, me: 'bb' }));
+      expect(await on(other, likedIds)).toHaveLength(0);
+    });
+
+    it('follow a new name, and what was deleted on the phone does not come back', async () => {
+      await on(phone, () => setLiked([file('7')], true));
+      await on(phone, () => createPlaylist('Road', [file('7')]));
+      await exchange();
+      const before = await on(phone, stampOf);
+      await on(phone, () => keepWords('local:7', { title: 'Another' }));
+      await on(phone, () => describeTrack({ ...file('7'), title: 'Another' }));
+      expect(await on(phone, stampOf)).not.toBe(before);
+      expect((await exchange()).toTv.renewed).toEqual(['local:@aa.7']);
+      expect(await tvSong('local:@aa.7')).toMatchObject({ title: 'Another' });
+      expect((await exchange()).toTv.renewed).toEqual([]);
+      await on(phone, () => forgetTracks(['local:7']));
+      await exchange();
+      expect(await on(phone, likedIds)).toHaveLength(0);
+      expect(await on(phone, listsOf)).toEqual([['Road', []]]);
+    });
+  });
+
   it('share the history and the opinions, and a cleared history stays clear', async () => {
     await on(phone, () => addToHistory(a, 1000, 'chosen'));
     await on(tv, () => addToHistory(b, 1000, 'offered'));
     await on(phone, () => saveOpinion({ id: 'artist:x', verdict: 'never', name: 'X', artworkUrl: null }));
     await sync();
     await sync();
-    expect((await on(tv, readLibrary)).history).toHaveLength(2);
-    expect((await on(phone, readLibrary)).history).toHaveLength(2);
+    expect((await on(tv, () => readLibrary())).history).toHaveLength(2);
+    expect((await on(phone, () => readLibrary())).history).toHaveLength(2);
     expect(await on(tv, allOpinions)).toHaveLength(1);
     await on(phone, clearHistory);
     await on(phone, () => forgetOpinion('artist:x'));
     await sync();
-    expect((await on(phone, readLibrary)).history).toHaveLength(0);
+    expect((await on(phone, () => readLibrary())).history).toHaveLength(0);
     expect(await on(phone, allOpinions)).toHaveLength(0);
-    expect((await on(tv, readLibrary)).history).toHaveLength(2);
+    expect((await on(tv, () => readLibrary())).history).toHaveLength(2);
   });
 });

@@ -8,6 +8,9 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.DatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceUtil
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
@@ -25,7 +28,9 @@ import androidx.media3.exoplayer.offline.ProgressiveDownloader
 import androidx.media3.exoplayer.scheduler.Requirements
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,6 +53,23 @@ internal class Offline(private val context: Context, database: DatabaseProvider)
   val manager = DownloadManager(context, downloads, ::ResolvingDownloader).apply {
     maxParallelDownloads = 2
     minRetryCount = 4
+  }
+
+  /** Reads the file of a song that has come from the user's phone, where it was a file as well. */
+  fun soundOf(stream: ResolvedStream, files: DataSource.Factory, lengthMs: Long): DeviceSound? {
+    if (!DeviceMusic.isReceived(stream.cacheKey)) return null
+    val size = ContentMetadata.getContentLength(cache.getContentMetadata(stream.cacheKey))
+    return DeviceSound({ lengthMs * 1000 }) { work ->
+      work(DeviceSound.Bytes(size) { from, count ->
+        val source = files.createDataSource()
+        try {
+          source.open(DataSpec(Uri.parse(stream.url), from, count.toLong()))
+          ByteBuffer.wrap(DataSourceUtil.readExactly(source, count))
+        } finally {
+          source.close()
+        }
+      })
+    }
   }
 
   fun find(trackId: String): ResolvedStream? =
@@ -128,18 +150,22 @@ internal class Offline(private val context: Context, database: DatabaseProvider)
   // region Songs that go to another device
 
   /** A downloaded song with everything that belongs to it. */
-  class Packed(val info: JSONObject, private val spans: List<CacheSpan>, private val cover: File?) {
+  class Packed(val info: JSONObject, private val parts: List<() -> InputStream>) {
+    /** Exactly as much as has been promised, or the other device would wait for the rest forever. */
     fun send(give: (ByteArray, Int) -> Unit) {
       val buffer = ByteArray(PORTION)
-      for (file in spans.mapNotNull(CacheSpan::file) + listOfNotNull(cover)) {
-        file.inputStream().use { input ->
-          while (true) {
-            val count = input.read(buffer)
+      var left = info.getLong("size")
+      for (part in parts) {
+        part().use { input ->
+          while (left > 0) {
+            val count = input.read(buffer, 0, minOf(left, PORTION.toLong()).toInt())
             if (count < 0) break
             give(buffer, count)
+            left -= count
           }
         }
       }
+      if (left > 0) throw IOException("The song has become shorter")
     }
   }
 
@@ -173,7 +199,7 @@ internal class Offline(private val context: Context, database: DatabaseProvider)
       .put("parts", parts)
       .put("cover", cover?.length() ?: 0L)
       .put("size", all.sumOf(CacheSpan::length) + (cover?.length() ?: 0L))
-    return Packed(info, all, cover)
+    return Packed(info, (all.mapNotNull(CacheSpan::file) + listOfNotNull(cover)).map { file -> file::inputStream })
   }
 
   /** Puts a song that comes from the phone on the disk, as if it had been downloaded here. */

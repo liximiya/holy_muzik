@@ -11,6 +11,7 @@ import android.provider.MediaStore.Audio.Media
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.Promise
 import java.io.File
+import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,6 +28,31 @@ internal object DeviceMusic {
   fun uriOf(trackId: String): Uri? {
     val number = trackId.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.toLongOrNull() ?: return null
     return ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, number)
+  }
+
+  /** The name of the only file of a song that has come from the phone to another device. */
+  private const val FILE = "file"
+
+  fun isReceived(cacheKey: String) = cacheKey.startsWith("$PREFIX@") && cacheKey.endsWith("/$FILE")
+
+  /** A file of the phone as if it had been downloaded: so another device keeps it. */
+  fun pack(context: Context, song: JSONObject): Offline.Packed? {
+    val uri = uriOf(song.getString("own")) ?: return null
+    val files = context.contentResolver
+    val size = files.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: return null
+    if (size <= 0) return null
+    val trackId = song.getString("id")
+    val key = "$trackId/$FILE"
+    val stream = ResolvedStream("holy://received", false, files.getType(uri), emptyMap(), 0, key, 1f)
+    val part = JSONObject().put("key", key).put("length", size).put("at", JSONArray().put(JSONArray(listOf(0L, size))))
+    val info = JSONObject()
+      .put("track", trackId)
+      .put("about", song.toString())
+      .put("stream", JSONObject(stream.toJson()))
+      .put("parts", JSONArray().put(part))
+      .put("cover", 0L)
+      .put("size", size)
+    return Offline.Packed(info, listOf({ files.openInputStream(uri) ?: throw IOException("The file is gone") }))
   }
 
   /** JSON of an array of songs, newest first. Needs the permission to read audio files. */

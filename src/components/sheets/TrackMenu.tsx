@@ -26,7 +26,7 @@ import { sourceName } from '@/i18n/sourceName';
 import { device } from '@/lib/device';
 import { showToast } from '@/lib/toast';
 import { shareUrl } from '@/lib/shareUrl';
-import type { Track } from '@/providers/types';
+import { isReceived, type Track } from '@/providers/types';
 import { useSingers } from '@/services/artists';
 import { download, removeDownloads } from '@/services/downloads';
 import { useLyrics } from '@/services/lyrics';
@@ -56,6 +56,7 @@ export function TrackMenu({ track, playlistId, onChoose }: Props) {
   const { lyrics } = useLyrics(isPlaying ? track : undefined);
   const [singer, ...others] = useSingers(track);
 
+  const isFile = track.source === 'local' && !isReceived(track);
   /** Closes the menu at once and does the work after it. */
   const act = (action: () => Promise<unknown> | void) => () => {
     closeSheet();
@@ -109,7 +110,8 @@ export function TrackMenu({ track, playlistId, onChoose }: Props) {
           onPress={act(() => removeSongs(playlistId, [track.id]))}
         />
       )}
-      {track.source === 'local' ? null : status === undefined || status === 'failed' ? (
+      {isFile || (track.source === 'local' && status !== 'done') ? null : status === undefined ||
+        status === 'failed' ? (
         <MenuItem
           icon={Download}
           title={t('track.download')}
@@ -147,7 +149,7 @@ export function TrackMenu({ track, playlistId, onChoose }: Props) {
       {!isLiked && track.source !== 'local' && (
         <MenuItem icon={Ban} title={t('track.refuse')} onPress={() => openSheet({ kind: 'refuse', track })} />
       )}
-      {track.source === 'local' && (
+      {isFile && (
         <>
           <MenuItem icon={Pencil} title={t('phone.edit')} onPress={act(() => openEditor(track, router))} />
           <MenuItem

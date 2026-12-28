@@ -22,11 +22,17 @@ import java.nio.channels.FileChannel
  * bar would stand still at 0:09 and jump back and forth, and no other place could be chosen.
  */
 @OptIn(UnstableApi::class)
-internal class DeviceSound(private val context: Context, private val song: Uri) : ExtractorsFactory {
+internal class DeviceSound(
+  private val lengthUs: () -> Long?,
+  /** Opens the file, lets it be read and closes it. */
+  private val open: ((Bytes) -> ChunkIndex?) -> ChunkIndex?,
+) : ExtractorsFactory {
+
+  class Bytes(val size: Long, val read: (from: Long, count: Int) -> ByteBuffer)
 
   override fun createExtractors(): Array<Extractor> {
-    val pieces = harmlessly { piecesOf(context, song) }
-    val lengthUs = harmlessly { lengthOf(context, song) } ?: 0L
+    val pieces = harmlessly { open(::piecesOf) }
+    val lengthUs = harmlessly(lengthUs) ?: 0L
     return DefaultExtractorsFactory().createExtractors().map { Honest(it, pieces, lengthUs) }.toTypedArray()
   }
 
@@ -71,24 +77,28 @@ internal class DeviceSound(private val context: Context, private val song: Uri) 
       null
     }
 
+    fun of(context: Context, song: Uri) = DeviceSound({ lengthOf(context, song) }) { work ->
+      context.contentResolver.openFileDescriptor(song, "r")?.use { file ->
+        FileInputStream(file.fileDescriptor).use { input ->
+          val channel = input.channel
+          work(Bytes(channel.size()) { from, count -> channel.read(from, count) })
+        }
+      }
+    }
+
     private fun lengthOf(context: Context, song: Uri): Long? =
       context.contentResolver.query(song, arrayOf(Media.DURATION), null, null, null)
         ?.use { if (it.moveToFirst()) it.getLong(0) * 1000 else null }
 
-    private fun piecesOf(context: Context, song: Uri): ChunkIndex? =
-      context.contentResolver.openFileDescriptor(song, "r")?.use { file ->
-        FileInputStream(file.fileDescriptor).use { piecesOf(it.channel) }
-      }
-
     /** Where every piece begins in the file and in the song, or null if the file is not made of them. */
-    fun piecesOf(file: FileChannel): ChunkIndex? {
+    fun piecesOf(file: Bytes): ChunkIndex? {
       val sizes = mutableListOf<Int>()
       val offsets = mutableListOf<Long>()
       val lengths = mutableListOf<Long>()
       var indexes = 0
       var at = 0L
       var boxes = 0
-      while (at + HEADER <= file.size() && boxes++ < MOST) {
+      while (at + HEADER <= file.size && boxes++ < MOST) {
         val head = file.read(at, HEADER)
         var size = head.int.toLong() and 0xffffffffL
         val type = head.int

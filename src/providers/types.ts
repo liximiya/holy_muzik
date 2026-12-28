@@ -23,6 +23,13 @@ export interface Track {
   plays?: number;
 }
 
+/** The number of a file that has come from the user's phone begins so. It names the phone as well. */
+export const RECEIVED = '@';
+
+/** A file of the phone on another device of the user. Here it lies among the downloads. */
+export const isReceived = ({ source, sourceId }: Pick<Track, 'source' | 'sourceId'>): boolean =>
+  source === 'local' && sourceId.startsWith(RECEIVED);
+
 /** A track in merged search results: one row, possibly found on several services. */
 export interface MergedTrack extends Track {
   foundOn: SourceId[];

@@ -4,7 +4,18 @@ import type { Track } from '@/providers/types';
 
 import { db } from './client';
 import { idsOf } from './library';
-import { downloads, history, likes, lyrics, matches, phoneSongs, playlistTracks, tracks } from './schema';
+import { noteRemovals } from './removals';
+import {
+  downloads,
+  history,
+  likes,
+  lyrics,
+  matches,
+  phoneSongs,
+  playlists,
+  playlistTracks,
+  tracks,
+} from './schema';
 
 export type PhoneChange = typeof phoneSongs.$inferSelect;
 export type OwnWords = Partial<Pick<PhoneChange, 'title' | 'artist' | 'ownCover'>>;
@@ -64,6 +75,13 @@ export async function forgetLyrics(trackId: string): Promise<void> {
 /** Takes songs out of the likes, the playlists and the history: nothing in the app knows of them any more. */
 export async function forgetTracks(trackIds: readonly string[]): Promise<void> {
   for (const ids of idsOf(trackIds)) {
+    const places = await db
+      .select({ id: playlistTracks.trackId, uid: playlists.uid })
+      .from(playlistTracks)
+      .innerJoin(playlists, eq(playlists.id, playlistTracks.playlistId))
+      .where(inArray(playlistTracks.trackId, ids));
+    // Another device may still have them, and must not bring them back.
+    await noteRemovals([...ids.map((id) => `like:${id}`), ...places.map(({ id, uid }) => `in:${uid}:${id}`)]);
     await db.delete(likes).where(inArray(likes.trackId, ids));
     await db.delete(playlistTracks).where(inArray(playlistTracks.trackId, ids));
     await db.delete(history).where(inArray(history.trackId, ids));

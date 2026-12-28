@@ -15,6 +15,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.core.graphics.scale
 import expo.modules.kotlin.Promise
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -116,11 +117,23 @@ internal object Pictures {
     return Uri.fromFile(file).toString()
   }
 
-  /** Pictures of playlists go from one device to another as text. */
+  /** Pictures of playlists and of files go from one device to another as text. */
   fun read(context: Context, uri: String): String? {
+    if (uri.startsWith("content://")) return harmlessCover(context, Uri.parse(uri))
     val file = File(Uri.parse(uri).path ?: return null)
     val isOurs = folders(context).any { it.canonicalFile == file.parentFile?.canonicalFile }
     return if (isOurs && file.exists()) Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) else null
+  }
+
+  /** The cover inside a song. Many have none. */
+  private fun harmlessCover(context: Context, uri: Uri): String? = try {
+    val picture = read(context, uri)
+    val large = maxOf(picture.width, picture.height)
+    val cover = if (large <= COVER) picture else picture.scale(picture.width * COVER / large, picture.height * COVER / large)
+    val bytes = ByteArrayOutputStream().also { cover.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    Base64.encodeToString(bytes, Base64.NO_WRAP)
+  } catch (_: Exception) {
+    null
   }
 
   fun keep(context: Context, picture: String): String {

@@ -39,6 +39,7 @@ export const FIRST = 'first';
 const { ramMb, cores } = holy.askAtOnce<{ ramMb: number; cores: number }>('system:device');
 
 const device: DeviceInfo = {
+  id: 'pc',
   sdk: 36,
   ramMb,
   isLowRam: false,
@@ -135,6 +136,7 @@ const HolyPlayer = {
   syncUnlink: (peer: string) => holy.ask<void>('sync:unlink', peer),
   syncAsk: (peer: string, text: string) => holy.ask<string>('sync:ask', peer, text),
   syncAnswer: async () => undefined,
+  syncOffer: async () => undefined,
   syncTell: async (peer: string, text: string) => holy.tell('sync:say', peer, text),
   syncFetch: async (peer: string, trackId: string) => {
     const news = await holy.ask<string>('sync:fetch', peer, trackId);

@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.upstream.Allocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.IOException
+import org.json.JSONObject
 
 /** Audio straight from the network, without any cache. */
 internal fun networkFactory(stream: ResolvedStream): DataSource.Factory {
@@ -127,8 +128,12 @@ internal class MediaSources(
     return build(item, stream, files)
   }
 
-  private fun local(item: MediaItem, stream: ResolvedStream, folder: Cache): MediaSource =
-    build(item, stream, saved(stream, folder))
+  private fun local(item: MediaItem, stream: ResolvedStream, folder: Cache): MediaSource {
+    val files = saved(stream, folder)
+    val lengthMs = JSONObject(item.trackJson).optLong("durationMs")
+    val sound = offline.soundOf(stream, files, lengthMs) ?: return build(item, stream, files)
+    return ProgressiveMediaSource.Factory(files, sound).createMediaSource(item.buildUpon().setUri(stream.url).build())
+  }
 
   /** Reads only what is on the disk. */
   private fun saved(stream: ResolvedStream, folder: Cache): DataSource.Factory = CacheDataSource.Factory()
@@ -137,7 +142,7 @@ internal class MediaSources(
     .setCacheWriteDataSinkFactory(null)
 
   private fun onDevice(item: MediaItem, uri: Uri): MediaSource =
-    ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), DeviceSound(context, uri))
+    ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), DeviceSound.of(context, uri))
       .createMediaSource(item.buildUpon().setUri(uri).build())
 
   private fun build(item: MediaItem, stream: ResolvedStream, files: DataSource.Factory): MediaSource {

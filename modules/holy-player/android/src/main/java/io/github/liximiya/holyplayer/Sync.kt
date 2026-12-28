@@ -2,6 +2,7 @@
 
 package io.github.liximiya.holyplayer
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.LinkProperties
@@ -447,6 +448,24 @@ internal object Sync {
 
   // region Talking
 
+  /** Files of this phone that linked devices may ask for, by the ids they have there. */
+  @Volatile private var offered = emptyMap<String, JSONObject>()
+
+  fun offer(songs: String) {
+    val all = JSONArray(songs)
+    offered = (0 until all.length()).map(all::getJSONObject).associateBy { it.getString("id") }
+  }
+
+  /** Names this phone in the ids of its files: they are the same after the app has been installed anew. */
+  @SuppressLint("HardwareIds")
+  fun nameOutside(app: Context): String {
+    val id = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+    return UUID.nameUUIDFromBytes("holy $id".toByteArray()).toString().take(8)
+  }
+
+  private fun pack(trackId: String): Offline.Packed? =
+    offered[trackId]?.let { DeviceMusic.pack(context, it) } ?: offline().pack(trackId)
+
   private fun receive(door: ServerSocket) {
     while (!door.isClosed) {
       val socket = try {
@@ -567,7 +586,7 @@ internal object Sync {
 
     private fun give(id: Int, trackId: String) {
       // One song that cannot be read does not stop the others.
-      val song = runCatching { offline().pack(trackId) }.getOrNull()
+      val song = runCatching { pack(trackId) }.getOrNull()
         ?: return channel.send(JSONObject().put("k", "none").put("id", id))
       channel.send(JSONObject().put("k", "file").put("id", id).put("info", song.info))
       song.send(channel::send)

@@ -83,6 +83,8 @@ export interface ArtworkLook {
 }
 
 export interface DeviceInfo {
+  /** The same after the app has been installed anew. */
+  id: string;
   sdk: number;
   ramMb: number;
   isLowRam: boolean;
@@ -244,8 +246,13 @@ declare class HolyPlayerModule extends NativeModule<HolyPlayerEvents> {
    * Resolves with JSON of `{ bytes, cover }`.
    */
   syncFetch(peer: string, trackId: string): Promise<string>;
+  /**
+   * On a phone: its own files that linked devices may ask for. JSON of an array of songs as they are
+   * called there, each with `own`, its id here.
+   */
+  syncOffer(songs: string): Promise<void>;
 
-  /** A picture made by `cropPicture`, in base64, and back. */
+  /** A picture made by `cropPicture` or the cover of a file of the phone, in base64, and back. */
   readPicture(uri: string): Promise<string | null>;
   keepPicture(picture: string): Promise<string>;
 

@@ -1,11 +1,12 @@
-import { asc, count, desc, eq, inArray, isNotNull, ne, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, like, min, ne, not, or, sql, sum } from 'drizzle-orm';
 
 import { mergeOrder } from '@/lib/mergeOrder';
 import { wait } from '@/lib/wait';
-import type { CollectionKind, SourceId, Track } from '@/providers/types';
+import { isReceived, RECEIVED, type CollectionKind, type SourceId, type Track } from '@/providers/types';
 
 import { db } from './client';
 import { idsOf, saveTracks, toTrack } from './library';
+import { forgetLyrics } from './phone';
 import { allRemovals } from './removals';
 import {
   downloads,
@@ -13,6 +14,7 @@ import {
   likes,
   lyrics,
   opinions,
+  phoneSongs,
   playlists,
   playlistTracks,
   removals,
@@ -38,13 +40,15 @@ export interface SharedList {
   songs: string[];
 }
 
-/** Everything the user has gathered, except the songs that are only files of one device. */
+/** Everything the user has gathered. Files of a television or a computer itself are left out. */
 export interface Library {
   tracks: Track[];
   likes: [id: string, addedAt: number][];
   lists: SharedList[];
   history: [id: string, playedAt: number, listenedMs: number, kind: ListeningKind][];
   opinions: Opinion[];
+  /** Covers of the files of the phone: whenever one of them is another, the picture is asked for again. */
+  looks?: Record<string, string>;
 }
 
 export type SharedLyrics = typeof lyrics.$inferSelect;
@@ -53,16 +57,60 @@ const BATCH = 80;
 /** Enough for «Recent» and for the taste of a year. */
 const HEARD = 5000;
 
-const isShared = ne(tracks.source, 'local');
+const LOCAL = 'local:';
+const isFile = eq(tracks.source, 'local');
+const hasCome = like(tracks.sourceId, `${RECEIVED}%`);
 
-export async function readLibrary(): Promise<Library> {
+/**
+ * The phone also tells about its own files, and `me` is its name. The same number may belong to
+ * another song on another device, so outside a file is called by the phone and its number there.
+ */
+const sharedBy = (me: string | null) => or(ne(tracks.source, 'local'), me === null ? hasCome : not(hasCome));
+
+const outside = (id: string, me: string | null) =>
+  me !== null && id.startsWith(LOCAL) ? `${LOCAL}${RECEIVED}${me}.${id.slice(LOCAL.length)}` : id;
+
+/** What the song is called on the phone itself, or null if it is a file of another phone. */
+export function atHome(id: string, me: string | null): string | null {
+  if (me === null || !id.startsWith(LOCAL + RECEIVED)) return id;
+  const start = `${LOCAL}${RECEIVED}${me}.`;
+  return id.startsWith(start) ? LOCAL + id.slice(start.length) : null;
+}
+
+const called = (track: Track, id: string): Track =>
+  // A picture has another address on every device.
+  track.source === 'local'
+    ? { ...track, id, sourceId: id.slice(LOCAL.length), artworkUrl: undefined }
+    : track;
+
+function libraryAtHome(theirs: Library, me: string | null): Library {
+  if (me === null) return theirs;
+  const home = <Row extends [id: string, ...rest: unknown[]]>(rows: Row[]) =>
+    rows.flatMap(([id, ...rest]) => {
+      const own = atHome(id, me);
+      return own === null ? [] : [[own, ...rest] as unknown as Row];
+    });
+  return {
+    ...theirs,
+    tracks: theirs.tracks.flatMap((track) => {
+      const id = atHome(track.id, me);
+      return id === null ? [] : [called(track, id)];
+    }),
+    likes: home(theirs.likes),
+    history: home(theirs.history),
+    lists: theirs.lists.map((list) => ({ ...list, songs: list.songs.flatMap((id) => atHome(id, me) ?? []) })),
+  };
+}
+
+export async function readLibrary(me: string | null = null): Promise<Library> {
+  const isShared = sharedBy(me);
   const liked = await db
     .select({ id: likes.trackId, at: likes.addedAt })
     .from(likes)
     .innerJoin(tracks, eq(tracks.id, likes.trackId))
     .where(isShared)
     .orderBy(desc(likes.addedAt));
-  const heard = await db
+  const allHeard = await db
     .select({ id: history.trackId, at: history.playedAt, ms: history.listenedMs, kind: history.kind })
     .from(history)
     .innerJoin(tracks, eq(tracks.id, history.trackId))
@@ -75,6 +123,9 @@ export async function readLibrary(): Promise<Library> {
     .innerJoin(tracks, eq(tracks.id, playlistTracks.trackId))
     .where(isShared)
     .orderBy(asc(playlistTracks.playlistId), asc(playlistTracks.position));
+  // Of the files only those the user has chosen go to other devices.
+  const chosen = new Set([...liked, ...places].map(({ id }) => id));
+  const heard = allHeard.filter(({ id }) => !id.startsWith(LOCAL) || chosen.has(id));
   const songs = new Map<number, string[]>();
   for (const { list, id } of places) {
     const known = songs.get(list);
@@ -86,7 +137,7 @@ export async function readLibrary(): Promise<Library> {
       ...list,
       uid: uid ?? '',
       hasCover: ownCover !== null,
-      songs: songs.get(id) ?? [],
+      songs: (songs.get(id) ?? []).map((song) => outside(song, me)),
     }),
   );
   const said = await db.select().from(opinions);
@@ -97,11 +148,15 @@ export async function readLibrary(): Promise<Library> {
     about.push(...(await db.select().from(tracks).where(inArray(tracks.id, part))).map(toTrack));
     await wait(0);
   }
+  const looks = about.flatMap(({ id, source, artworkUrl }) =>
+    me !== null && source === 'local' && artworkUrl ? [[outside(id, me), artworkUrl] as const] : [],
+  );
   return {
-    tracks: about,
-    likes: liked.map(({ id, at }) => [id, at]),
+    tracks: about.map((track) => called(track, outside(track.id, me))),
+    looks: Object.fromEntries(looks),
+    likes: liked.map(({ id, at }) => [outside(id, me), at]),
     lists,
-    history: heard.map(({ id, at, ms, kind }) => [id, at, ms, kind]),
+    history: heard.map(({ id, at, ms, kind }) => [outside(id, me), at, ms, kind]),
     opinions: said,
   };
 }
@@ -121,7 +176,10 @@ export async function stampOf(): Promise<string> {
     await db.select({ n: count(), sum: sum(opinions.saidAt) }).from(opinions),
     await db.select({ n: count(), sum: sum(downloads.addedAt) }).from(downloads),
   ];
-  return rows.map(([row]) => `${row?.n ?? 0}:${row?.sum ?? 0}`).join(' ');
+  const words = JSON.stringify(await db.select().from(phoneSongs).orderBy(asc(phoneSongs.trackId)));
+  let sign = 0;
+  for (let i = 0; i < words.length; i++) sign = (Math.imul(sign, 31) + words.charCodeAt(i)) | 0;
+  return [...rows.map(([row]) => `${row?.n ?? 0}:${row?.sum ?? 0}`), sign].join(' ');
 }
 
 export interface Merged {
@@ -129,6 +187,8 @@ export interface Merged {
   songs: number;
   /** Playlists whose picture is better on the other device. */
   covers: string[];
+  /** Songs that were here already and are called differently now. */
+  renewed: string[];
 }
 
 /**
@@ -136,7 +196,11 @@ export interface Merged {
  * taken out here does not come back. `follows`: where both are right the other device decides, so
  * that after an exchange in both directions the two are the same.
  */
-export async function mergeLibrary(theirs: Library, { follows }: { follows: boolean }): Promise<Merged> {
+export async function mergeLibrary(
+  library: Library,
+  { follows, me = null }: { follows: boolean; me?: string | null },
+): Promise<Merged> {
+  const theirs = libraryAtHome(library, me);
   const removed = await allRemovals();
   const songs = new Map(theirs.tracks.map((track) => [track.id, track]));
   /** Songs are written down only when something here needs them. */
@@ -148,11 +212,35 @@ export async function mergeLibrary(theirs: Library, { follows }: { follows: bool
   };
   const came = new Set<string>();
 
+  const renewed = follows ? await renew() : [];
   await mergeLikes();
   const covers = await mergeLists();
   await mergeHistory();
   await mergeOpinions();
-  return { songs: came.size, covers };
+  return { songs: came.size, covers, renewed };
+
+  /** Songs that are already here are called as they are on the phone. */
+  async function renew(): Promise<string[]> {
+    const changed: Track[] = [];
+    for (const ids of idsOf([...songs.keys()])) {
+      for (const own of await db.select().from(tracks).where(inArray(tracks.id, ids))) {
+        const their = songs.get(own.id);
+        if (!their) continue;
+        const isRenamed = their.title !== own.title || their.artist !== own.artist;
+        const isSame =
+          !isRenamed &&
+          (their.album ?? own.album) === own.album &&
+          (their.artworkUrl ?? own.artworkUrl) === own.artworkUrl;
+        if (isSame) continue;
+        changed.push(their);
+        // Its words were looked for by the name it had before.
+        if (isRenamed && isReceived(their)) await forgetLyrics(own.id);
+      }
+      await wait(0);
+    }
+    await saveTracks(changed);
+    return changed.map(({ id }) => id);
+  }
 
   async function mergeLikes() {
     const ours = new Map(
@@ -335,14 +423,42 @@ export async function takeCover(uid: string, cover: string, coverAt: number): Pr
 
 // Downloaded songs
 
-export async function sharedDownloads(): Promise<{ track: Track; addedAt: number }[]> {
+export interface SharedSong {
+  track: Track;
+  addedAt: number;
+}
+
+export async function sharedDownloads(me: string | null = null): Promise<SharedSong[]> {
   const rows = await db
     .select({ track: tracks, addedAt: downloads.addedAt })
     .from(downloads)
     .innerJoin(tracks, eq(tracks.id, downloads.trackId))
-    .where(isShared)
+    .where(sharedBy(me))
     .orderBy(desc(downloads.addedAt));
   return rows.map(({ track, addedAt }) => ({ track: toTrack(track), addedAt }));
+}
+
+/** Files of the phone that go to other devices: those the user has liked or put into a playlist. */
+export async function sharedFiles(me: string): Promise<(SharedSong & { own: string })[]> {
+  const isOwn = and(isFile, not(hasCome));
+  const liked = await db
+    .select({ track: tracks, addedAt: likes.addedAt })
+    .from(likes)
+    .innerJoin(tracks, eq(tracks.id, likes.trackId))
+    .where(isOwn);
+  const listed = await db
+    .select({ track: tracks, addedAt: min(playlists.createdAt) })
+    .from(playlistTracks)
+    .innerJoin(tracks, eq(tracks.id, playlistTracks.trackId))
+    .innerJoin(playlists, eq(playlists.id, playlistTracks.playlistId))
+    .where(isOwn)
+    .groupBy(tracks.id);
+  const all = new Map([...listed, ...liked].map((one) => [one.track.id, one]));
+  return [...all.values()].map(({ track, addedAt }) => ({
+    own: track.id,
+    track: called(toTrack(track), outside(track.id, me)),
+    addedAt: addedAt ?? 0,
+  }));
 }
 
 /** The song has come from another device together with its file. */
@@ -351,12 +467,12 @@ export async function takeDownload(track: Track, addedAt: number): Promise<void>
   await db.insert(downloads).values({ trackId: track.id, addedAt }).onConflictDoNothing();
 }
 
-export async function lyricsFor(ids: readonly string[]): Promise<SharedLyrics[]> {
+export async function lyricsFor(ids: readonly string[], me: string | null = null): Promise<SharedLyrics[]> {
   const found: SharedLyrics[] = [];
-  for (const part of idsOf(ids)) {
+  for (const part of idsOf(ids.flatMap((id) => atHome(id, me) ?? []))) {
     found.push(...(await db.select().from(lyrics).where(inArray(lyrics.trackId, part))));
   }
-  return found;
+  return found.map((one) => ({ ...one, trackId: outside(one.trackId, me) }));
 }
 
 /** Words that are already here stay, unless there were none or nobody has checked them against the song. */

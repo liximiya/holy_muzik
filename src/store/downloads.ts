@@ -2,7 +2,7 @@ import type { DownloadInfo } from 'holy-player';
 import { create } from 'zustand';
 
 import { wait } from '@/lib/wait';
-import type { Track } from '@/providers/types';
+import { isReceived, type Track } from '@/providers/types';
 
 import { readJson, writeJson } from './storage';
 
@@ -61,8 +61,9 @@ export function useDownloadStatus(trackId: string): DownloadInfo['status'] | und
 }
 
 /** Whether a song plays without a connection. */
-export const isAtHand = ({ id, source }: Pick<Track, 'id' | 'source'>): boolean =>
-  source === 'local' || useDownloads.getState().items[id]?.status === 'done';
+export const isAtHand = (track: Pick<Track, 'id' | 'source' | 'sourceId'>): boolean =>
+  (track.source === 'local' && !isReceived(track)) ||
+  useDownloads.getState().items[track.id]?.status === 'done';
 
 /** What a download button shows. */
 export function stageOf(item: DownloadItem | undefined): 'none' | 'coming' | 'done' {
