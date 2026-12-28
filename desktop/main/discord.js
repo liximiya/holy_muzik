@@ -9,7 +9,7 @@ const { note } = require('./database');
  *
  * The number belongs to the application «Holy» on discord.com/developers. It is no secret.
  */
-const APPLICATION = process.env.HOLY_DISCORD ?? '1587040644554162188';
+const APPLICATION = process.env.HOLY_DISCORD ?? '1587055671919255686';
 const SITE = 'https://holy.liximiya.in';
 const SIGN = `${SITE}/img/apple-touch-icon.png`;
 
@@ -79,14 +79,16 @@ function open(number = 0) {
   });
 }
 
+/** Discord loads pictures only from the network, and not by a long address. */
+const isPicture = (url) => /^https:/.test(url ?? '') && url.length < 250;
+
 /** Discord refuses a line of one letter, and one that is too long. */
 const line = (text) => (text ? text.slice(0, 120).padEnd(2, '\u2800') : undefined);
 
 function activity() {
   if (!song?.title || !song.isPlaying || !isWanted()) return null;
-  const { title, artist, cover, positionMs, durationMs, at, language } = song;
+  const { title, artist, singer, cover, positionMs, durationMs, at, language } = song;
   const start = Math.round(at - positionMs);
-  const hasCover = /^https:/.test(cover ?? '') && cover.length < 250;
   return {
     type: LISTENING,
     // The name of the song stands beside the user, and not the name of the app.
@@ -95,8 +97,8 @@ function activity() {
     state: line(artist),
     ...(durationMs > 0 && { timestamps: { start, end: start + Math.round(durationMs) } }),
     assets: {
-      large_image: hasCover ? cover : SIGN,
-      ...(hasCover && { small_image: SIGN, small_text: 'Holy' }),
+      large_image: isPicture(cover) ? cover : SIGN,
+      ...(isPicture(singer?.photo) && { small_image: singer.photo, small_text: line(singer.name) }),
     },
     buttons: [{ label: language === 'en' ? 'Get Holy' : 'Скачать Holy', url: SITE }],
   };

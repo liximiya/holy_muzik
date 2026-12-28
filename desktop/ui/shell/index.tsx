@@ -22,6 +22,7 @@ import { Equalizer } from './Equalizer';
 import { Keys } from './Keys';
 import { listenToKeys } from './hotkeys';
 import { Mini } from './Mini';
+import { Singer } from './Singer';
 import { useShell } from './state';
 import { listenToMouse } from './tips';
 import { useWords } from './words';
@@ -66,6 +67,7 @@ function Shell() {
   return (
     <GestureHandlerRootView pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <Loudness />
+      <Singer />
       {isDropping && <Drop />}
       {panel === 'keys' && <Keys />}
       {panel === 'equalizer' && <Equalizer />}
