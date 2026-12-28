@@ -36,10 +36,13 @@ export {
 
 export const FIRST = 'first';
 
-const { ramMb, cores } = holy.askAtOnce<{ ramMb: number; cores: number }>('system:device');
+const { ramMb, cores, version } = holy.askAtOnce<{ ramMb: number; cores: number; version: string }>(
+  'system:device',
+);
 
 const device: DeviceInfo = {
   id: 'pc',
+  version,
   sdk: 36,
   ramMb,
   isLowRam: false,

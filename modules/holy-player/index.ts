@@ -85,6 +85,8 @@ export interface ArtworkLook {
 export interface DeviceInfo {
   /** The same after the app has been installed anew. */
   id: string;
+  /** Of the app itself. Only a computer tells it: the one written into its pages may be an old one. */
+  version?: string;
   sdk: number;
   ramMb: number;
   isLowRam: boolean;

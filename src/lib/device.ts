@@ -4,9 +4,9 @@ import { Platform } from 'react-native';
 
 import { useSettings, type Settings } from '@/store/settings';
 
-export const VERSION = Constants.expoConfig?.version ?? '0.0.0';
-
 export const device = HolyPlayer.getDevice();
+
+export const VERSION = device.version ?? Constants.expoConfig?.version ?? '0.0.0';
 
 /** Links and passwords are not for a remote: from other players music is brought over only to a phone. */
 export const canImport = !device.isTv;
