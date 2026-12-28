@@ -9,20 +9,32 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheSpan
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.hls.offline.HlsDownloader
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DownloadProgress
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.ProgressiveDownloader
 import androidx.media3.exoplayer.scheduler.Requirements
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.UUID
+import org.json.JSONArray
 import org.json.JSONObject
+
+private const val PORTION = 256 * 1024
+private const val FRAGMENT = 5L * 1024 * 1024
+
+/** The device itself needs some room. */
+private const val ROOM = 300L * 1024 * 1024
 
 /** Tracks saved for listening without internet. */
 internal class Offline(private val context: Context, database: DatabaseProvider) {
@@ -112,6 +124,168 @@ internal class Offline(private val context: Context, database: DatabaseProvider)
   private fun clear(trackId: String) {
     cache.keys.filter { it.startsWith("$trackId/") }.forEach(cache::removeResource)
   }
+
+  // region Songs that go to another device
+
+  /** A downloaded song with everything that belongs to it. */
+  class Packed(val info: JSONObject, private val spans: List<CacheSpan>, private val cover: File?) {
+    fun send(give: (ByteArray, Int) -> Unit) {
+      val buffer = ByteArray(PORTION)
+      for (file in spans.mapNotNull(CacheSpan::file) + listOfNotNull(cover)) {
+        file.inputStream().use { input ->
+          while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            give(buffer, count)
+          }
+        }
+      }
+    }
+  }
+
+  /** Null if it is not here, or not all of it. */
+  fun pack(trackId: String): Packed? {
+    val stream = find(trackId) ?: return null
+    val keys = if (stream.isHls) cache.keys.filter { it.startsWith("${stream.cacheKey}/") } else listOf(stream.cacheKey)
+    val all = mutableListOf<CacheSpan>()
+    val parts = JSONArray()
+    for (key in keys) {
+      val spans = cache.getCachedSpans(key).filter { it.isCached && it.file != null }
+      if (spans.isEmpty()) continue
+      val ranges = mutableListOf<LongArray>()
+      for (span in spans) {
+        val last = ranges.lastOrNull()
+        if (last != null && last[0] + last[1] == span.position) last[1] += span.length
+        else ranges += longArrayOf(span.position, span.length)
+      }
+      val end = ranges.last().let { it[0] + it[1] }
+      val length = ContentMetadata.getContentLength(cache.getContentMetadata(key)).takeIf { it > 0 } ?: end
+      val at = JSONArray(ranges.map { JSONArray(it.toList()) })
+      parts.put(JSONObject().put("key", key).put("length", length).put("at", at))
+      all += spans
+    }
+    if (all.isEmpty()) return null
+    val cover = coverFile(trackId).takeIf(File::exists)
+    val info = JSONObject()
+      .put("track", trackId)
+      .put("about", downloads.getDownload(trackId)?.request?.data?.decodeToString() ?: "{}")
+      .put("stream", JSONObject(stream.toJson()))
+      .put("parts", parts)
+      .put("cover", cover?.length() ?: 0L)
+      .put("size", all.sumOf(CacheSpan::length) + (cover?.length() ?: 0L))
+    return Packed(info, all, cover)
+  }
+
+  /** Puts a song that comes from the phone on the disk, as if it had been downloaded here. */
+  fun unpack(info: JSONObject): Unpacking {
+    if (context.filesDir.usableSpace < info.getLong("size") + ROOM) throw IOException("no-room")
+    return Unpacking(info)
+  }
+
+  inner class Unpacking(private val info: JSONObject) {
+    private inner class Piece(val key: String?, val position: Long, val length: Long)
+
+    private val trackId = info.getString("track")
+    private val stream = ResolvedStream.fromJson(info.getJSONObject("stream").toString())
+    private val pieces = ArrayDeque<Piece>()
+    private var hole: CacheSpan? = null
+    private var file: File? = null
+    private var output: OutputStream? = null
+    private var left = 0L
+    private var isDone = false
+
+    init {
+      if (!stream.cacheKey.startsWith("$trackId/")) throw IOException("Another song")
+      clear(trackId)
+      val parts = info.getJSONArray("parts")
+      for (index in 0 until parts.length()) {
+        val part = parts.getJSONObject(index)
+        val key = part.getString("key")
+        if (key != stream.cacheKey && !key.startsWith("${stream.cacheKey}/")) throw IOException("Another song")
+        cache.applyContentMetadataMutations(
+          key, ContentMetadataMutations().also { ContentMetadataMutations.setContentLength(it, part.getLong("length")) },
+        )
+        val at = part.getJSONArray("at")
+        for (range in 0 until at.length()) {
+          val (position, length) = at.getJSONArray(range).let { it.getLong(0) to it.getLong(1) }
+          for (start in 0 until length step FRAGMENT) {
+            pieces += Piece(key, position + start, minOf(FRAGMENT, length - start))
+          }
+        }
+      }
+      info.getLong("cover").takeIf { it > 0 }?.let { pieces += Piece(null, 0, it) }
+    }
+
+    fun write(bytes: ByteArray) {
+      var from = 0
+      while (from < bytes.size) {
+        val piece = pieces.firstOrNull() ?: throw IOException("Too much")
+        if (output == null) begin(piece)
+        val count = minOf(left, (bytes.size - from).toLong()).toInt()
+        checkNotNull(output).write(bytes, from, count)
+        from += count
+        left -= count
+        if (left == 0L) end(piece)
+      }
+    }
+
+    private fun begin(piece: Piece) {
+      left = piece.length
+      val target = if (piece.key == null) {
+        coverFile(trackId)
+      } else {
+        hole = cache.startReadWriteNonBlocking(piece.key, piece.position, piece.length)
+          ?.takeUnless { it.isCached } ?: throw IOException("The place is taken")
+        cache.startFile(piece.key, piece.position, piece.length)
+      }
+      file = target
+      output = target.outputStream().buffered()
+    }
+
+    private fun end(piece: Piece) {
+      output?.close()
+      output = null
+      if (piece.key != null) cache.commitFile(checkNotNull(file), piece.length)
+      hole?.let(cache::releaseHoleSpan)
+      hole = null
+      pieces.removeFirst()
+    }
+
+    /** Answers with what the lists show: JSON of the size and the cover. */
+    fun finish(): String {
+      if (pieces.isNotEmpty()) throw IOException("It is not whole")
+      val request = DownloadRequest.Builder(trackId, Uri.fromParts("holy", trackId, null))
+        .setData(info.getString("about").toByteArray())
+        .build()
+      val size = info.getLong("size") - info.getLong("cover")
+      val progress = DownloadProgress().apply {
+        bytesDownloaded = size
+        percentDownloaded = 100f
+      }
+      val now = System.currentTimeMillis()
+      index.edit().putString(trackId, stream.toJson()).apply()
+      downloads.putDownload(
+        Download(request, Download.STATE_COMPLETED, now, now, size, 0, Download.FAILURE_REASON_NONE, progress),
+      )
+      isDone = true
+      val cover = coverFile(trackId).takeIf(File::exists)?.let { Uri.fromFile(it).toString() }
+      return JSONObject().put("bytes", size).put("cover", cover ?: JSONObject.NULL).toString()
+    }
+
+    /** What has not come to its end leaves nothing behind. */
+    fun close() {
+      if (isDone) return
+      harmless("throwing away half a song") {
+        output?.close()
+        hole?.let(cache::releaseHoleSpan)
+        file?.delete()
+        clear(trackId)
+        coverFile(trackId).delete()
+      }
+    }
+  }
+
+  // endregion
 
   /** Looks for the address right before downloading: it would expire while waiting in the queue. */
   private inner class ResolvingDownloader(private val request: DownloadRequest) : Downloader {

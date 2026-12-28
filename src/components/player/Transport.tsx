@@ -73,7 +73,7 @@ export const Transport = memo(function Transport({ isCompact = false }: { isComp
       <Switch isOn={isShuffled}>
         <IconButton
           icon={Shuffle}
-          label={t('player.shuffle')}
+          label={t(isShuffled ? 'player.shuffleOn' : 'player.shuffleOff')}
           iconSize={24}
           accessibilityState={{ selected: isShuffled }}
           tint={isShuffled ? color.text : color.secondary}

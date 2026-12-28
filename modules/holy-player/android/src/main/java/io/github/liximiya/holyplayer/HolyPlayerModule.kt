@@ -73,6 +73,8 @@ class HolyPlayerModule : Module(), Engine.Listener {
   /** Player commands run strictly one after another, in the order they were called. */
   private val commands = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
   private val disk = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+  /** Talks with other devices. Some of them wait for the user, and nothing else may wait for them. */
+  private val network = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val ear = CoroutineScope(SupervisorJob() + Ear.thread)
   private val smoothness = Smoothness { sendEvent("onHeavy") }
 
@@ -89,7 +91,7 @@ class HolyPlayerModule : Module(), Engine.Listener {
 
     Events(
       "onState", "onResolve", "onTrackFailed", "onLike", "onRepeat", "onVolume", "onDownloads", "onSharedText",
-      "onUpdate", "onHeavy", "onInternet",
+      "onUpdate", "onHeavy", "onInternet", "onSync", "onSyncAsk", "onSyncTell",
     )
 
     View(HaloView::class) {
@@ -266,11 +268,13 @@ class HolyPlayerModule : Module(), Engine.Listener {
     OnActivityEntersForeground {
       appContext.currentActivity?.let(FocusLight::attach)
       Widgets.isCovered = true
+      Sync.setInFront(true)
       UpdateAnswer.takeBack(context)
     }
 
     OnActivityEntersBackground {
       Widgets.isCovered = false
+      disk.launch { Sync.setInFront(false) }
       WidgetPainter.wake()
       Engine.peek()?.refreshWidgets()
     }
@@ -302,6 +306,7 @@ class HolyPlayerModule : Module(), Engine.Listener {
       main.post(smoothness::stop)
       StreamResolver.detach()
       Likes.detach()
+      if (Sync.listener === syncListener) Sync.listener = null
       if (Engine.listener === this@HolyPlayerModule) Engine.listener = null
       forgetInternet()
       main.post { Engine.peek()?.offline?.manager?.removeListener(downloadListener) }
@@ -309,6 +314,7 @@ class HolyPlayerModule : Module(), Engine.Listener {
       main.removeCallbacks(tellDownloads)
       commands.cancel()
       disk.cancel()
+      network.cancel()
       ear.cancel()
     }
 
@@ -354,6 +360,49 @@ class HolyPlayerModule : Module(), Engine.Listener {
         }
       }
     }.runOnQueue(disk)
+
+    // endregion
+
+    /** Whether a new version can take the place of this one while the app is not on the screen. */
+    Function("updatesQuietly") { Updates.isQuiet(context) }
+    Function("setQuietUpdate") { isQuiet: Boolean -> Updates.setQuiet(context, isQuiet) }
+
+    Function("isMetered") { context.isMetered() }
+
+    // region Other devices of the user
+
+    AsyncFunction("syncStart") {
+      Sync.listener = syncListener
+      Sync.start(context)
+    }.runOnQueue(disk)
+
+    AsyncFunction("syncOpen") { isOpen: Boolean -> Sync.setOpen(isOpen) }.runOnQueue(network)
+    AsyncFunction("syncBusy") { isBusy: Boolean -> Sync.setBusy(isBusy) }.runOnQueue(network)
+    AsyncFunction("syncLink") { peer: String -> Sync.link(peer) }.runOnQueue(network)
+    AsyncFunction("syncConfirm") { code: String -> Sync.confirm(code) }.runOnQueue(network)
+    AsyncFunction("syncForget") { Sync.forgetMeeting() }.runOnQueue(network)
+    AsyncFunction("syncUnlink") { peer: String -> Sync.unlink(peer) }.runOnQueue(network)
+
+    AsyncFunction("syncAsk") { peer: String, text: String, promise: Promise ->
+      Sync.ask(peer, text) { promise.settle(it) }
+    }.runOnQueue(network)
+
+    AsyncFunction("syncFetch") { peer: String, trackId: String, promise: Promise ->
+      Sync.fetch(peer, trackId) { promise.settle(it) }
+    }.runOnQueue(network)
+
+    AsyncFunction("syncAnswer") { peer: String, id: Int, text: String?, error: String? ->
+      Sync.answer(peer, id, text, error)
+      Unit
+    }.runOnQueue(network)
+
+    AsyncFunction("syncTell") { peer: String, text: String ->
+      Sync.tell(peer, text)
+      Unit
+    }.runOnQueue(network)
+
+    AsyncFunction("readPicture") { uri: String -> Pictures.read(context, uri) }.runOnQueue(disk)
+    AsyncFunction("keepPicture") { picture: String -> Pictures.keep(context, picture) }.runOnQueue(disk)
 
     // endregion
 
@@ -560,6 +609,19 @@ class HolyPlayerModule : Module(), Engine.Listener {
       )
     }
   }
+
+  private val syncListener = object : Sync.Listener {
+    override fun onState(state: String) = sendEvent("onSync", mapOf("state" to state))
+
+    override fun onAsk(peer: String, id: Int, text: String) =
+      sendEvent("onSyncAsk", mapOf("peer" to peer, "id" to id, "text" to text))
+
+    override fun onTell(peer: String, text: String) =
+      sendEvent("onSyncTell", mapOf("peer" to peer, "text" to text))
+  }
+
+  private fun Promise.settle(result: Result<Any>) =
+    result.fold(::resolve) { reject("sync", it.message ?: "gone", it) }
 
   // region Events
 

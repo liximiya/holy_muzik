@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 import { prepareDatabase } from '@/db/client';
 import { addToHistory, savedTrack } from '@/db/library';
 import { silenceKey } from '@/i18n';
+import { isComputer } from '@/lib/computer';
 import { refreshLibrary } from '@/lib/queryClient';
 import { shuffled } from '@/lib/random';
 import { showToast } from '@/lib/toast';
@@ -107,6 +108,8 @@ export async function playTracks(
   const isFirst = !isQueueLoaded;
   isQueueLoaded = true;
   saveQueue();
+  // A computer has the connection for both at once, and the queue is seen beside the song.
+  if (isComputer) void continueWithSimilar();
   await HolyPlayer.setQueue(pack(queue), start, 0, true);
   // The mode of the last time is known only to the app until the player starts to work.
   if (isFirst) await HolyPlayer.setRepeat(usePlayer.getState().repeat);
@@ -457,7 +460,11 @@ async function goOnOffline(): Promise<void> {
 let similarTo: string | null = null;
 /** The last song that was not skipped: it steers the choice of the next ones. */
 let lastHeard: Track | null = null;
-const LOOK_AGAIN_AFTER_MS = 20_000;
+/** Most failures pass in a moment, and the queue must not stay empty because of them. */
+const LOOK_AGAIN_AFTER_MS = [2000, 6000, 20_000];
+let looks = 0;
+let looksFor: string | null = null;
+const MOST_LOOKS = 8;
 /** Songs that must not come back in the same evening. */
 const REMEMBERED = 200;
 
@@ -475,6 +482,8 @@ function seedsOf({ queue, similarFrom }: Pick<PlayerStore, 'queue' | 'similarFro
 const LIST = 5;
 const LONGEST_LIST = 300;
 const BATCH = 20;
+/** After this the simpler way is taken. */
+const LONGEST_LOOK_MS = 8000;
 
 /** What to play when the user's own choice is over. */
 async function songsAfter(state: Pick<PlayerStore, 'queue' | 'similarFrom'>): Promise<Track[]> {
@@ -483,7 +492,10 @@ async function songsAfter(state: Pick<PlayerStore, 'queue' | 'similarFrom'>): Pr
   const chosen = queue.slice(0, similarFrom ?? queue.length).slice(-LONGEST_LIST);
   if (new Set(chosen.map(({ artist }) => artist)).size >= LIST) {
     const round = Math.floor((queue.length - chosen.length) / BATCH);
-    const found = await songsFor(chosen, round, played).catch(() => []);
+    const found = await Promise.race([
+      songsFor(chosen, round, played).catch(() => []),
+      wait(LONGEST_LOOK_MS).then((): Track[] => []),
+    ]);
     if (found.length >= LIST) return found;
   }
   return similarTracks(seedsOf(state), played);
@@ -517,13 +529,16 @@ async function continueWithSimilar(): Promise<void> {
   if (!isStream && !useSettings.getState().autoplay) return;
   if (index < queue.length - 2) return;
   similarTo = last.id;
+  if (looksFor !== last.id) looks = 0;
+  looksFor = last.id;
   try {
     const found = isStream
       ? await streamTracks(queue.slice(-REMEMBERED))
       : await songsAfter({ queue, similarFrom });
     const now = usePlayer.getState();
     // The user may have started something else while the search was running.
-    if (found.length === 0 || now.queue[now.queue.length - 1]?.id !== last.id) return;
+    if (now.queue[now.queue.length - 1]?.id !== last.id) return;
+    if (found.length === 0) throw new Error('Nothing similar');
     await insert(found, now.queue.length, !isStream);
     // The search took longer than the rest of the song.
     if (now.status === 'ended') await skipTo(now.queue.length);
@@ -532,7 +547,9 @@ async function continueWithSimilar(): Promise<void> {
     // when the next song starts, so come back a little later.
     if (similarTo !== last.id) return;
     similarTo = null;
-    if (usePlayer.getState().isPlaying) void wait(LOOK_AGAIN_AFTER_MS).then(continueWithSimilar);
+    const pause = LOOK_AGAIN_AFTER_MS[Math.min(looks++, LOOK_AGAIN_AFTER_MS.length - 1)] ?? 0;
+    if (looks > MOST_LOOKS) similarTo = last.id;
+    else if (usePlayer.getState().wantsToPlay) void wait(pause).then(continueWithSimilar);
   }
 }
 

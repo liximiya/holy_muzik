@@ -234,6 +234,33 @@ export const Phone = icon(
   ['M10.3 18.4h3.4', 'soft'],
 );
 
+/** What the others look like from a phone, and the phone from them. */
+export const Handset = icon(
+  [
+    'M8.2 2.8h7.6a2.4 2.4 0 0 1 2.4 2.4v13.6a2.4 2.4 0 0 1-2.4 2.4H8.2a2.4 2.4 0 0 1-2.4-2.4V5.2a2.4 2.4 0 0 1 2.4-2.4Z',
+  ],
+  ['M10.3 18.4h3.4', 'soft'],
+);
+
+export const Television = icon(
+  [
+    'M5 4.8h14a2.2 2.2 0 0 1 2.2 2.2v8.2a2.2 2.2 0 0 1-2.2 2.2H5a2.2 2.2 0 0 1-2.2-2.2V7A2.2 2.2 0 0 1 5 4.8Z',
+  ],
+  ['M8 20.2h8', 'soft'],
+);
+
+export const Computer = icon(
+  ['M6.4 4.6h11.2a1.9 1.9 0 0 1 1.9 1.9v8.7h-15V6.5a1.9 1.9 0 0 1 1.9-1.9Z'],
+  ['M2.8 18.6h18.4'],
+);
+
+export const Sync = icon(
+  ['M19.6 10.2A8 8 0 0 0 5.3 7.6L3.9 9.5'],
+  ['M3.7 5.3v4.3H8'],
+  ['M4.4 13.8a8 8 0 0 0 14.3 2.6l1.4-1.9'],
+  ['M20.3 18.7v-4.3H16'],
+);
+
 export const Note = icon(
   ['M9 17.9V6.5l10.5-2.3v11.4'],
   ['M3.8 17.9a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0Z'],

@@ -1,5 +1,6 @@
 import { tasteOf, type Taste } from '@/db/library';
 import { isAbortError } from '@/lib/http';
+import { wait } from '@/lib/wait';
 import {
   artistKey,
   blendTracks,
@@ -19,6 +20,8 @@ import { isSourceEnabled } from '@/store/settings';
 /** Services asked about any song. The song's own service is always asked as well. */
 const ADVISERS: Partial<Record<SourceId, number>> = { youtube: 1, yandex: 1, deezer: 0.6 };
 const BATCH = 25;
+/** When one service has answered, the others are not waited for any longer than this. */
+const PATIENCE_MS = 2500;
 /** So many songs in a row are by different artists. */
 const ARTIST_REST = 3;
 const SONGS_PER_ARTIST = 3;
@@ -41,7 +44,7 @@ export async function similarTracks(
         return { tracks, weight: (ADVISERS[provider.id] ?? 0.5) / (order + 1) };
       }),
   );
-  const results = await Promise.allSettled(asked);
+  const results = await soonest(asked);
   const answers = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
   const failure = results.find((result) => result.status === 'rejected');
   if (failure && (isAbortError(failure.reason) || answers.every(({ tracks }) => tracks.length === 0))) {
@@ -49,6 +52,27 @@ export async function similarTracks(
   }
   const [taste, never] = await Promise.all([tasteOf(), refusals()]);
   return mixRadio(seeds, answers, avoid, taste, { isRefused: isRefusedBy(never) });
+}
+
+/** All the answers, or those that have come in time: one slow service must not hold up the music. */
+function soonest(asked: readonly Promise<Answer>[]): Promise<PromiseSettledResult<Answer>[]> {
+  const settled: PromiseSettledResult<Answer>[] = [];
+  return new Promise((resolve) => {
+    if (asked.length === 0) resolve(settled);
+    let isHurrying = false;
+    const add = (result: PromiseSettledResult<Answer>) => {
+      settled.push(result);
+      if (settled.length === asked.length) return resolve([...settled]);
+      if (isHurrying || result.status === 'rejected' || result.value.tracks.length === 0) return;
+      isHurrying = true;
+      void wait(PATIENCE_MS).then(() => resolve([...settled]));
+    };
+    for (const one of asked)
+      one.then(
+        (value) => add({ status: 'fulfilled', value }),
+        (reason: unknown) => add({ status: 'rejected', reason }),
+      );
+  });
 }
 
 /** The same song on another service, or for a fan-made version the song it was made of. */

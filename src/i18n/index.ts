@@ -22,9 +22,10 @@ export function resolveLanguage(language: Language): 'ru' | 'en' {
   return getLocales().some(({ languageCode }) => READS_RUSSIAN.includes(languageCode ?? '')) ? 'ru' : 'en';
 }
 
+/** The words about the sync speak of the phone itself, on a television too. */
 function say(language: 'ru' | 'en', key: MessageKey, params?: MessageParams): string {
   const message = (language === 'ru' ? ru : en)[key];
-  return format(language, device.isTv ? forTelevision(message) : message, params);
+  return format(language, device.isTv && !key.startsWith('sync.') ? forTelevision(message) : message, params);
 }
 
 export function translate(key: MessageKey, params?: MessageParams): string {

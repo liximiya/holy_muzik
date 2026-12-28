@@ -146,6 +146,11 @@ type HolyPlayerEvents = {
   onHeavy: () => void;
   /** The phone has reached the internet again after a time without it. */
   onInternet: () => void;
+  /** Something has changed about the user's other devices: JSON, the same as from `syncStart`. */
+  onSync: (event: { state: string }) => void;
+  /** Another device asks: answer with `syncAnswer`. */
+  onSyncAsk: (event: { peer: string; id: number; text: string }) => void;
+  onSyncTell: (event: { peer: string; text: string }) => void;
 };
 
 /** Lists of tracks are passed as JSON strings: for long queues it is much faster than objects. */
@@ -212,6 +217,38 @@ declare class HolyPlayerModule extends NativeModule<HolyPlayerEvents> {
   cancelUpdate(): void;
   /** Android asks the user once more and closes the app to replace it. False if the user has said no. */
   installUpdate(path: string): Promise<boolean>;
+  /** A new version can be installed while the app is not on the screen, without a single question. */
+  updatesQuietly(): boolean;
+  /** The next update need not be told about. */
+  setQuietUpdate(isQuiet: boolean): void;
+  /** The internet here is paid for by how much is loaded. */
+  isMetered(): boolean;
+
+  /** Begins to look for the user's other devices. Resolves with JSON of `Links` in `services/sync`. */
+  syncStart(): Promise<string>;
+  /** The page of the sync is open: only then can a device be added. */
+  syncOpen(isOpen: boolean): Promise<void>;
+  /** Songs are on their way, and leaving the app must not stop them. */
+  syncBusy(isBusy: boolean): Promise<void>;
+  /** On a phone: calls a device that was found. True when it shows its code. */
+  syncLink(peer: string): Promise<boolean>;
+  /** The code from the screen of that device. False if it is another one. */
+  syncConfirm(code: string): Promise<boolean>;
+  syncForget(): Promise<void>;
+  syncUnlink(peer: string): Promise<void>;
+  syncAsk(peer: string, text: string): Promise<string>;
+  syncAnswer(peer: string, id: number, text: string | null, error: string | null): Promise<void>;
+  syncTell(peer: string, text: string): Promise<void>;
+  /**
+   * Brings a downloaded song over from the phone and keeps it as if it had been downloaded here.
+   * Resolves with JSON of `{ bytes, cover }`.
+   */
+  syncFetch(peer: string, trackId: string): Promise<string>;
+
+  /** A picture made by `cropPicture`, in base64, and back. */
+  readPicture(uri: string): Promise<string | null>;
+  keepPicture(picture: string): Promise<string>;
+
   /** Lets the user choose a picture. Null if they have changed their mind. */
   pickPicture(): Promise<PickedPicture | null>;
   /** Cuts a square out of a picked picture, in its own points, and keeps it. Returns its address. */

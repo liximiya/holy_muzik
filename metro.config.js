@@ -10,4 +10,5 @@ config.transformer.getTransformOptions = async () => ({
   transform: { experimentalImportSupport: true, inlineRequires: true },
 });
 
-module.exports = config;
+// The PC version has parts of its own in place of what belongs to Android.
+module.exports = process.env.HOLY_DESKTOP ? require('./desktop/metro')(config) : config;

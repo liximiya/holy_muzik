@@ -1,5 +1,7 @@
 android
 dist
+desktop/app
+desktop/release
 node_modules
 package-lock.json
 src/db/migrations

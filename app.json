@@ -2,7 +2,7 @@
   "expo": {
     "name": "Holy",
     "slug": "holy-muzik",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "scheme": "holymuzik",
     "platforms": ["android"],
     "orientation": "default",
@@ -11,7 +11,7 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "io.github.liximiya.holymuzik",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-foreground.png",

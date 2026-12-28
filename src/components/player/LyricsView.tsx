@@ -35,7 +35,7 @@ import { sungAt } from '@/store/playerView';
 import { color, motion, semibold, typography } from '@/theme';
 
 import { Arriving } from './Arriving';
-import { LINE_AT } from './layout';
+import { LINE_AT, WORDS_FROM } from './layout';
 import { useActiveLine } from './useActiveLine';
 
 /** After the user scrolls by hand the text stays where they left it for this long. */
@@ -229,6 +229,7 @@ function SyncedLyrics({
   const isBlurred = useRealBlur();
   const isStill = useReducedMotion();
   const active = useActiveLine(lines, isActive);
+  const count = lines.length;
 
   const scroll = useAnimatedRef<Animated.ScrollView>();
   const offset = useScrollOffset(scroll);
@@ -300,7 +301,10 @@ function SyncedLyrics({
     (index: number) => {
       const place = places.current[Math.max(0, index)];
       if (!place || viewHeight === 0) return;
-      const y = Math.max(0, place.y - viewHeight * LINE_AT);
+      // At the end of the song the text stands still, and the light goes on down the lines.
+      const last = places.current[count - 1];
+      const end = last ? last.y + last.height + FADE - viewHeight : Infinity;
+      const y = Math.max(0, Math.min(end, place.y - viewHeight * LINE_AT));
       middle.set(place.y - y + place.height / 2);
       if (flight) sungAt.set(flight.top + place.y - y + place.height / 2);
       if (isStill || !isPlaced.current) {
@@ -313,7 +317,7 @@ function SyncedLyrics({
       leader.set(Math.max(0, index));
       chain.setActive(true);
     },
-    [chain, flight, goal, isStill, leader, middle, scroll, viewHeight],
+    [chain, flight, goal, isStill, leader, middle, scroll, count, viewHeight],
   );
 
   useEffect(() => {
@@ -385,23 +389,28 @@ function SyncedLyrics({
         onScrollBeginDrag={letGo}
         onScrollEndDrag={returnLater}
         onMomentumScrollEnd={isFollowing ? undefined : returnLater}
-        contentContainerStyle={{ paddingTop: FADE - 16, paddingBottom: viewHeight * 0.66 }}
+        contentContainerStyle={{
+          paddingTop: FADE - 16 + viewHeight * WORDS_FROM,
+          paddingBottom: FADE,
+        }}
       >
-        {lines.map((line, index) => (
-          <Line
-            key={index}
-            line={line}
-            index={index}
-            distance={index < active ? -1 : (Math.min(3, index - Math.max(active, 0)) as Distance)}
-            isBlurred={isBlurred && isFollowing}
-            fontSize={fontSize}
-            onLayoutLine={onLayoutLine}
-            onPressLine={onPressLine}
-            wave={wave}
-            leader={leader}
-            by={flight?.by}
-          />
-        ))}
+        {/* Their places are counted from the room above, which is not known before the height is. */}
+        {(WORDS_FROM === 0 || viewHeight > 0) &&
+          lines.map((line, index) => (
+            <Line
+              key={index}
+              line={line}
+              index={index}
+              distance={index < active ? -1 : (Math.min(3, index - Math.max(active, 0)) as Distance)}
+              isBlurred={isBlurred && isFollowing}
+              fontSize={fontSize}
+              onLayoutLine={onLayoutLine}
+              onPressLine={onPressLine}
+              wave={wave}
+              leader={leader}
+              by={flight?.by}
+            />
+          ))}
       </Animated.ScrollView>
       {!isFollowing && (
         <Animated.View exiting={FadeOut.duration(motion.quick)} style={styles.follow}>

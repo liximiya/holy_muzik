@@ -71,6 +71,15 @@ export function useIsListPlaying(title: string, tracks?: readonly Track[]): bool
   });
 }
 
+/** True while the songs of this very list go in a random order, on a pause too. */
+export function useIsListShuffled(title: string, tracks: readonly Track[]): boolean {
+  return usePlayer((state) => {
+    if (state.originalQueue === null || state.queueTitle !== title) return false;
+    const current = selectTrack(state)?.id;
+    return tracks.some((track) => track.id === current);
+  });
+}
+
 /** Adds a cover found later than the song was queued. */
 export function showArtwork(trackId: string, artworkUrl: string): void {
   const add = (tracks: Track[]) =>

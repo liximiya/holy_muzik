@@ -39,6 +39,11 @@ export const playlists = sqliteTable('playlists', {
   source: text('source').$type<SourceId>(),
   sourceKind: text('source_kind').$type<CollectionKind>(),
   sourceId: text('source_id'),
+  /** The same on all devices of the user, unlike `id`. */
+  uid: text('uid'),
+  /** When the user gave it this name and this picture: of two devices the later one is right. */
+  namedAt: integer('named_at').notNull().default(0),
+  coverAt: integer('cover_at').notNull().default(0),
 });
 
 export const playlistTracks = sqliteTable(
@@ -154,4 +159,13 @@ export const advice = sqliteTable('advice', {
   askedAt: integer('asked_at').notNull(),
   /** JSON. */
   answer: text('answer').notNull(),
+});
+
+/**
+ * What the user has taken out, so that it does not come back from another device: `like:<song>`,
+ * `down:<song>`, `list:<playlist>`, `in:<playlist>:<song>`, `said:<opinion>` or `history`.
+ */
+export const removals = sqliteTable('removals', {
+  key: text('key').primaryKey(),
+  removedAt: integer('removed_at').notNull(),
 });

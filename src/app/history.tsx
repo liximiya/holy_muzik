@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { ShuffleButton } from '@/components/lists/ShuffleButton';
 import { TrackListScreen } from '@/components/lists/TrackListScreen';
 import { Empty } from '@/components/ui/Empty';
-import { IconButton } from '@/components/ui/IconButton';
-import { Clock, Shuffle } from '@/components/ui/icons';
+import { Clock } from '@/components/ui/icons';
 import { recentTracks } from '@/db/library';
 import { useT } from '@/i18n';
-import { playTracks } from '@/services/player/controller';
 
 /** Everything that has been playing lately. */
 export default function HistoryScreen() {
@@ -22,17 +21,7 @@ export default function HistoryScreen() {
       hasLight
       tracks={data}
       isLoading={isLoading}
-      corner={
-        data.length > 1 && (
-          <IconButton
-            icon={Shuffle}
-            label={t('collection.shuffle')}
-            isRaised
-            isOver
-            onPress={() => void playTracks(data, 0, { title, shuffle: true })}
-          />
-        )
-      }
+      corner={data.length > 1 && <ShuffleButton tracks={data} title={title} isOver />}
       empty={<Empty icon={Clock} title={t('library.emptyHistory')} hint={t('library.emptyHistoryHint')} />}
     />
   );

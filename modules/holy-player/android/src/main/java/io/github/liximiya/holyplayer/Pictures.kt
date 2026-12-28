@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.media.ExifInterface
 import android.graphics.Matrix
 import android.net.Uri
+import android.util.Base64
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.graphics.scale
@@ -112,6 +113,20 @@ internal object Pictures {
     val folder = folders(context).first().apply { mkdirs() }
     val file = File(folder, "${UUID.randomUUID()}.jpg")
     file.outputStream().use { cover.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    return Uri.fromFile(file).toString()
+  }
+
+  /** Pictures of playlists go from one device to another as text. */
+  fun read(context: Context, uri: String): String? {
+    val file = File(Uri.parse(uri).path ?: return null)
+    val isOurs = folders(context).any { it.canonicalFile == file.parentFile?.canonicalFile }
+    return if (isOurs && file.exists()) Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) else null
+  }
+
+  fun keep(context: Context, picture: String): String {
+    val folder = folders(context).first().apply { mkdirs() }
+    val file = File(folder, "${UUID.randomUUID()}.jpg")
+    file.writeBytes(Base64.decode(picture, Base64.DEFAULT))
     return Uri.fromFile(file).toString()
   }
 

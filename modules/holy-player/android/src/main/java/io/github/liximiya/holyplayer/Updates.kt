@@ -39,6 +39,27 @@ internal object Updates {
   fun mayInstall(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
 
+  /**
+   * Whether Android lets the app be replaced without a question: from version 12, and only if it was
+   * this very app that has installed the present one.
+   */
+  fun isQuiet(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !mayInstall(context)) return false
+    val packages = context.packageManager
+    val source = packages.getInstallSourceInfo(context.packageName)
+    return source.installingPackageName == context.packageName
+  }
+
+  /** It has been replaced while nobody was looking: nobody has to be called back to it. */
+  fun setQuiet(context: Context, isQuiet: Boolean) {
+    val note = File(File(context.cacheDir, "update").apply { mkdirs() }, QUIET)
+    if (isQuiet) note.createNewFile() else note.delete()
+  }
+
+  fun wasQuiet(context: Context) = File(File(context.cacheDir, "update"), QUIET).exists()
+
+  private const val QUIET = "quiet"
+
   fun cancel() {
     isCancelled = true
   }
@@ -206,7 +227,9 @@ class UpdateAnswer : BroadcastReceiver() {
   private fun tell(context: Context) {
     val update = File(context.cacheDir, "update")
     if (!update.exists()) return
+    val wasQuiet = Updates.wasQuiet(context)
     update.deleteRecursively()
+    if (wasQuiet) return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
       context.packageManager.getLaunchIntentForPackage(context.packageName)?.let(context::startActivity)
       return

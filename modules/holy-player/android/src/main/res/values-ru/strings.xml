@@ -22,4 +22,6 @@
   <string name="holy_channel_updates">Обновления</string>
   <string name="holy_updated">Holy обновлён до версии %1$s</string>
   <string name="holy_updated_open">Нажмите, чтобы открыть</string>
+  <string name="holy_channel_sync">Синхронизация</string>
+  <string name="holy_syncing">Песни переходят на другое устройство</string>
 </resources>

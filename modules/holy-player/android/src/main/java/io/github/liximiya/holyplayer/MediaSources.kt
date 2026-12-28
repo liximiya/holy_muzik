@@ -137,7 +137,7 @@ internal class MediaSources(
     .setCacheWriteDataSinkFactory(null)
 
   private fun onDevice(item: MediaItem, uri: Uri): MediaSource =
-    ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context))
+    ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), DeviceSound(context, uri))
       .createMediaSource(item.buildUpon().setUri(uri).build())
 
   private fun build(item: MediaItem, stream: ResolvedStream, files: DataSource.Factory): MediaSource {

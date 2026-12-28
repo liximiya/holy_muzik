@@ -4,6 +4,7 @@ import type { Track } from '@/providers/types';
 
 import { db } from './client';
 import { toTrack } from './library';
+import { forgetRemovals, noteRemovals } from './removals';
 import {
   advice,
   downloads,
@@ -258,10 +259,12 @@ export async function saveOpinion(opinion: Omit<Opinion, 'saidAt'>, now = Date.n
       // To look for somebody does not take back what was said about them.
       setWhere: verdict === 'sought' ? eq(opinions.verdict, 'sought') : undefined,
     });
+  await forgetRemovals([`said:${id}`]);
 }
 
 export async function forgetOpinion(id: string): Promise<void> {
   await db.delete(opinions).where(eq(opinions.id, id));
+  await noteRemovals([`said:${id}`]);
 }
 
 // Playlists put together by the app

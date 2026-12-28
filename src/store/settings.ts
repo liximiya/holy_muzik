@@ -26,6 +26,8 @@ export interface Settings {
   /** Keep playing similar tracks when the queue ends. */
   autoplay: boolean;
   disabledSources: SourceId[];
+  /** New versions are loaded and installed by themselves. */
+  autoUpdate: boolean;
   /** When GitHub was last asked for a new version, and the version the user did not want. */
   updatesCheckedAt: number;
   skippedVersion: string;
@@ -44,6 +46,7 @@ const defaults: Settings = {
   heavy: { version: '', times: 0 },
   autoplay: true,
   disabledSources: [],
+  autoUpdate: true,
   updatesCheckedAt: 0,
   skippedVersion: '',
 };

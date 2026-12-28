@@ -4,11 +4,11 @@
 
 # Holy
 
-**A music player**<br>
+**A music player for your phone, TV and computer**<br>
 Searches several services at once, shows lyrics, plays offline.<br>
 No account needed. No ads.
 
-<h3><a href="https://github.com/liximiya/holy_muzik/releases/latest">Download APK</a> <a>·</a> <a href="https://github.com/liximiya/holy_muzik/blob/main/README.md">Russian docs</a></h3>
+<h3><a href="https://github.com/liximiya/holy_muzik/releases/latest">Download</a> <a>·</a> <a href="https://github.com/liximiya/holy_muzik/blob/main/README.md">Russian docs</a></h3>
 
 <br>
 
@@ -41,10 +41,20 @@ No account needed. No ads.
 - Liked songs from Spotify, SoundCloud, Deezer and Yandex Music.
 - Lists and files: CSV, M3U, the Spotify data archive.
 
+**Syncs your devices**
+- The phone links to a TV or a computer with a code when they are on the same network.
+- Likes and playlists become the same, and downloaded songs are copied from the phone.
+- After that it keeps itself up to date. What you deleted does not come back.
+
+**On a computer**
+- Hotkeys, media keys, a tray icon and a mini player.
+- Shows in Discord what is playing. This can be turned off.
+
 **And the rest**
 - Your own playlists: cover, order of songs, merging two into one.
 - Notification with like and repeat, lock screen, headphone buttons, two widgets.
 - Sleep timer and volume levelling.
+- Updates itself. Automatic updates can be turned off in the settings.
 - English and Russian, tablets and landscape mode.
 
 ## Where the music comes from
@@ -64,7 +74,7 @@ The app does not bypass DRM. Only search, covers and track lists are taken from 
 
 The app uses the same public addresses as the websites of these services. They are not official APIs and may change. When that happens, the app needs an update. Any service can be turned off in the settings.
 
-Likes, history and playlists are stored only on the phone. Network requests go to the services, to the lyrics libraries (LRCLIB, NetEase) and to GitHub to check for a new version.
+Likes, history and playlists are stored only on your devices. Sync goes directly over your home network, without a server. Internet requests go to the services, to the lyrics libraries (LRCLIB, NetEase) and to GitHub to check for a new version.
 
 ## Install
 
@@ -73,13 +83,14 @@ Likes, history and playlists are stored only on the phone. Network requests go t
 
 | File | For |
 | --- | --- |
-| `arm64-v8a` | almost any phone |
-| `armeabi-v7a` | TVs, TV boxes, old phones |
-| `universal` | works everywhere but is larger |
+| `Holy-Setup….exe` | a Windows computer |
+| `arm64-v8a.apk` | almost any phone |
+| `armeabi-v7a.apk` | TVs, TV boxes, old phones |
+| `universal.apk` | any phone or TV, but larger |
 
 3. Open the downloaded file on the device.
 
-Android 7.0 or newer is required. When a new version comes out, the app offers to update.
+Android 7.0 or newer is required, or 64-bit Windows 10 or 11 on a computer.
 
 ## Build it yourself
 
@@ -97,7 +108,22 @@ npx expo run:android --variant release    # a fast build for your phone
 The app does not run in Expo Go because it uses its own native module.
 
 <details>
-<summary>Building on Windows</summary>
+<summary>The computer version</summary>
+
+After `npm install` in the root of the project:
+
+```bash
+cd desktop
+npm install
+npm run bundle       # build the pages
+npm start            # run
+npm run installer    # build the installer into desktop/release
+```
+
+</details>
+
+<details>
+<summary>Building for Android on Windows</summary>
 
 Keep the project in a folder with a short path such as `C:\dev\holy_muzik`. The build fails with paths over 260 characters.
 
@@ -125,6 +151,7 @@ Without any setup the build is signed with the debug key. To sign with your own,
 - `src/store`: state (zustand)
 - `src/db`: database (SQLite and Drizzle)
 - `modules/holy-player`: native module in Kotlin and Media3 with audio, downloads, notification and widgets
+- `desktop`: the Windows version on Electron. The screens are the same, audio and files are its own
 
 The audio address is requested right before a song starts. `SourceResolver` tries the service the song came from, then earlier matches, then searches the other services. If one option does not play, the next one is used.
 

@@ -7,7 +7,7 @@ import { useLanguage, useT } from '@/i18n';
 import { formatBytes } from '@/lib/format';
 import { openLink } from '@/lib/openLink';
 import type { Release } from '@/services/release';
-import { cancelUpdate, skipUpdate, startUpdate, useProgress } from '@/services/updates';
+import { cancelUpdate, skipUpdate, startUpdate, useProgress, useReady } from '@/services/updates';
 import { closeSheet } from '@/store/sheet';
 import { color, radius } from '@/theme';
 
@@ -18,6 +18,7 @@ export function UpdateSheet({ release }: { release: Release }) {
   const t = useT();
   const language = useLanguage();
   const { stage, part } = useProgress();
+  const isReady = useReady((state) => state.version === release.version);
   const isBusy = stage === 'loading' || stage === 'installing';
   const percent = Math.round(part * 100);
   return (
@@ -33,7 +34,9 @@ export function UpdateSheet({ release }: { release: Release }) {
       <Text variant="caption" tone={stage === 'failed' ? 'text' : 'tertiary'} style={styles.text}>
         {stage === 'failed'
           ? t('update.failed')
-          : t('update.note', { size: formatBytes(release.file?.size ?? 0, language) })}
+          : isReady
+            ? t('update.ready')
+            : t('update.note', { size: formatBytes(release.file?.size ?? 0, language) })}
         {stage === 'offer' && !HolyPlayer.mayInstallUpdates() ? ` ${t('update.permission')}` : ''}
       </Text>
       {isBusy && (

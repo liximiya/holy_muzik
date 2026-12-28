@@ -45,7 +45,10 @@ function hear(news: readonly DownloadInfo[]): void {
   const told = line.hear(news);
   const isAnyFinished = told.some(({ id, status }) => status === 'done' && known[id]?.status !== 'done');
   updateDownloads(told);
-  if (isAnyFinished) void saveLyricsOfDownloads();
+  if (!isAnyFinished) return;
+  // The user's other devices want to have it too.
+  refreshLibrary('downloads');
+  void saveLyricsOfDownloads();
 }
 
 /** Compares the saved state with reality and continues what was interrupted. */

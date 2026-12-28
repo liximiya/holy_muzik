@@ -31,6 +31,7 @@ import { isMusicLink, queryIn } from '@/services/import/links';
 import { openText } from '@/services/openText';
 import { followArtwork } from '@/services/player/look';
 import { watchSmoothness } from '@/services/smoothness';
+import { followSync } from '@/services/sync';
 import { watchMixes } from '@/services/taste/schedule';
 import { watchForUpdates } from '@/services/updates';
 import { stopChoosing } from '@/store/choice';
@@ -72,7 +73,7 @@ export default function RootLayout() {
     // Unfinished downloads continue; if there are none, the native player need not wake up.
     const hasDownloads = Object.keys(useDownloads.getState().items).length > 0;
     const forget = hasDownloads ? whenFree(() => void refreshDownloads()) : undefined;
-    const stops = [unfollow, followConnection(), watchForUpdates(), watchSmoothness()];
+    const stops = [unfollow, followConnection(), watchForUpdates(), followSync(), watchSmoothness()];
     return () => {
       forget?.();
       stops.forEach((stop) => stop());

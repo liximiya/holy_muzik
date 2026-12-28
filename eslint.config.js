@@ -12,5 +12,19 @@ module.exports = defineConfig([
       'no-console': 'error',
     },
   },
-  { ignores: ['android/**', 'dist/**', 'src/db/migrations/**', '.expo/**'] },
+  {
+    files: ['desktop/*.js', 'desktop/main/**'],
+    languageOptions: { globals: { __dirname: 'readonly', Buffer: 'readonly' } },
+  },
+  // A file of the computer version repeats that of a phone and changes a name or two in it.
+  { files: ['desktop/ui/**'], rules: { 'import/export': 'off' } },
+  {
+    ignores: [
+      'android/**',
+      'dist/**',
+      'src/db/migrations/**',
+      '.expo/**',
+      'desktop/{app,release,node_modules}/**',
+    ],
+  },
 ]);

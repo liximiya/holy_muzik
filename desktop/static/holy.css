@@ -1,0 +1,176 @@
+@font-face {
+  font-family: Onest;
+  font-weight: 400;
+  src: url(/fonts/Onest_400Regular.ttf);
+}
+@font-face {
+  font-family: Onest;
+  font-weight: 500;
+  src: url(/fonts/Onest_500Medium.ttf);
+}
+@font-face {
+  font-family: Onest;
+  font-weight: 600;
+  src: url(/fonts/Onest_600SemiBold.ttf);
+}
+@font-face {
+  font-family: Onest;
+  font-weight: 700;
+  src: url(/fonts/Onest_700Bold.ttf);
+}
+@font-face {
+  font-family: Onest;
+  font-weight: 800;
+  src: url(/fonts/Onest_800ExtraBold.ttf);
+}
+
+html,
+body {
+  background: #0b090c;
+  overflow: hidden;
+}
+body {
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  font-family: Onest, 'Segoe UI', sans-serif;
+}
+input,
+textarea {
+  user-select: text;
+  outline: none;
+}
+img {
+  -webkit-user-drag: none;
+}
+::selection {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* A row lights up under the mouse; a small button grows a little. */
+[data-press='wide']::after,
+[data-press='row']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.07);
+  opacity: 0;
+  transition: opacity 140ms;
+  pointer-events: none;
+}
+[data-press='row']::after {
+  /* It stops before the edge of the window. */
+  inset: 0 8px;
+  border-radius: 16px;
+}
+[data-press='wide']:hover::after,
+[data-press='row']:hover::after {
+  opacity: 1;
+}
+[data-press='wide']:active::after,
+[data-press='row']:active::after {
+  background: rgba(255, 255, 255, 0.12);
+}
+/* Nothing grows: what stands at the edge of the window would come out of it. */
+[data-press='small'] {
+  transition: background-color 140ms;
+}
+[data-press='small'][data-sign]:not([aria-disabled='true']):not([aria-selected='true']):hover {
+  background-color: rgba(255, 255, 255, 0.13);
+  border-radius: 50%;
+}
+[data-press='small'][data-sign='bright']:not([aria-disabled='true']):hover {
+  background-color: rgba(255, 255, 255, 0.86);
+}
+[data-press='small']:has(input) {
+  cursor: text;
+}
+
+/* A line of the song under the mouse can be read clearly and leads to its place. */
+[data-words='words'] [data-press] > * {
+  transition: opacity 140ms;
+}
+[data-words='words'] [data-press]:hover [dir] {
+  color: rgba(255, 255, 255, 0.94) !important;
+  filter: none !important;
+}
+
+/* The next cover waits unseen at the side of this one, over the words, and must not take their clicks. */
+[data-deck] > * > * {
+  pointer-events: none !important;
+}
+
+/* The dot of the volume is there only for the hand that came for it. */
+[data-quiet] [role='slider'] > :last-child {
+  opacity: 0;
+  transition: opacity 140ms;
+}
+[data-quiet]:hover [role='slider'] > :last-child {
+  opacity: 1;
+}
+
+/* What a button without words does, and its key. */
+#tip {
+  position: fixed;
+  z-index: 70;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: rgba(24, 20, 26, 0.94);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 8px 24px rgba(0, 0, 0, 0.34);
+  color: #fff;
+  font:
+    500 13px/18px Onest,
+    'Segoe UI',
+    sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+#tip[data-shown] {
+  opacity: 1;
+}
+#tip kbd {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  font:
+    600 11px/18px Onest,
+    'Segoe UI',
+    sans-serif;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+:focus {
+  outline: none;
+}
+[data-walks] :focus-visible:not(input) {
+  outline: 2px solid rgba(255, 255, 255, 0.72);
+  outline-offset: 2px;
+}
+
+/* The window is taken by its upper edge; the three buttons at the right belong to Windows. */
+#bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+  z-index: 40;
+  -webkit-app-region: drag;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-press],
+  #tip {
+    transition: none !important;
+  }
+}

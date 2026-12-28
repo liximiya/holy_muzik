@@ -22,4 +22,6 @@
   <string name="holy_channel_updates">Updates</string>
   <string name="holy_updated">Holy is now version %1$s</string>
   <string name="holy_updated_open">Tap to open</string>
+  <string name="holy_channel_sync">Sync</string>
+  <string name="holy_syncing">Songs are being sent to another device</string>
 </resources>

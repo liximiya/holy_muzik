@@ -14,6 +14,8 @@ const CONTROLS = 236;
 const COMPACT = 124;
 /** The line being sung stands at this part of the height of the text. */
 export const LINE_AT = 0.24;
+/** Room above the first line, in the same parts. */
+export const WORDS_FROM: number = 0;
 
 export interface Rect {
   x: number;

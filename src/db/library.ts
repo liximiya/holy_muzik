@@ -21,6 +21,7 @@ import { artistKey, namesOf } from '@/providers/matching';
 import type { CollectionRef, SourceId, Track } from '@/providers/types';
 
 import { db } from './client';
+import { forgetRemovals, noteRemovals } from './removals';
 import {
   downloads,
   history,
@@ -158,9 +159,11 @@ export async function setLiked(items: readonly Track[], liked: boolean): Promise
     for (const ids of idsOf(items.map(({ id }) => id))) {
       await db.delete(likes).where(inArray(likes.trackId, ids));
     }
+    await noteRemovals(items.map(({ id }) => `like:${id}`));
     return;
   }
   await saveTracks(items);
+  await forgetRemovals(items.map(({ id }) => `like:${id}`));
   const now = Date.now();
   for (let i = 0; i < items.length; i += BATCH) {
     if (i > 0) await wait(0);
@@ -214,6 +217,16 @@ export async function playlistById(id: number): Promise<(PlaylistSummary & { tra
   };
 }
 
+export function newUid(): string {
+  const part = () => Math.floor(Math.random() * 0x1_0000_0000).toString(16);
+  return `${Date.now().toString(16)}-${part()}-${part()}`;
+}
+
+async function uidOf(id: number): Promise<string | null> {
+  const [row] = await db.select({ uid: playlists.uid }).from(playlists).where(eq(playlists.id, id));
+  return row?.uid ?? null;
+}
+
 export async function createPlaylist(
   title: string,
   items: readonly Track[] = [],
@@ -224,6 +237,7 @@ export async function createPlaylist(
     .insert(playlists)
     .values({
       title,
+      uid: newUid(),
       createdAt: now,
       updatedAt: now,
       artworkUrl: origin?.artworkUrl ?? null,
@@ -270,6 +284,8 @@ export async function addToPlaylist(playlistId: number, items: readonly Track[])
       )
       .onConflictDoNothing();
   }
+  const uid = await uidOf(playlistId);
+  await forgetRemovals(items.map((track) => `in:${uid}:${track.id}`));
   await touch(playlistId);
 }
 
@@ -303,6 +319,8 @@ export async function removeFromPlaylist(playlistId: number, trackIds: readonly 
   for (const ids of idsOf(trackIds)) {
     await db.delete(playlistTracks).where(and(isHere, inArray(playlistTracks.trackId, ids)));
   }
+  const uid = await uidOf(playlistId);
+  await noteRemovals(trackIds.map((trackId) => `in:${uid}:${trackId}`));
   await touch(playlistId);
 }
 
@@ -312,16 +330,20 @@ export async function setOwnCover(id: number, ownCover: string | null): Promise<
     .select({ ownCover: playlists.ownCover })
     .from(playlists)
     .where(eq(playlists.id, id));
-  await db.update(playlists).set({ ownCover, updatedAt: Date.now() }).where(eq(playlists.id, id));
+  const now = Date.now();
+  await db.update(playlists).set({ ownCover, coverAt: now, updatedAt: now }).where(eq(playlists.id, id));
   return before?.ownCover ?? null;
 }
 
 export async function renamePlaylist(id: number, title: string): Promise<void> {
-  await db.update(playlists).set({ title, updatedAt: Date.now() }).where(eq(playlists.id, id));
+  const now = Date.now();
+  await db.update(playlists).set({ title, namedAt: now, updatedAt: now }).where(eq(playlists.id, id));
 }
 
 export async function deletePlaylist(id: number): Promise<void> {
+  const uid = await uidOf(id);
   await db.delete(playlists).where(eq(playlists.id, id));
+  await noteRemovals([`list:${uid}`]);
 }
 
 // History
@@ -445,6 +467,7 @@ export async function tasteOf(now = Date.now()): Promise<Taste> {
 
 export async function clearHistory(): Promise<void> {
   await db.delete(history);
+  await noteRemovals(['history']);
 }
 
 export async function downloadedTracks(): Promise<Track[]> {
@@ -464,6 +487,7 @@ export async function downloadedIds(): Promise<string[]> {
 
 export async function rememberDownloads(items: readonly Track[]): Promise<void> {
   await saveTracks(items);
+  await forgetRemovals(items.map(({ id }) => `down:${id}`));
   const now = Date.now();
   for (let i = 0; i < items.length; i += BATCH) {
     if (i > 0) await wait(0);
@@ -509,4 +533,5 @@ export async function forgetDownloads(all: readonly string[]): Promise<void> {
     if (n > 0) await wait(0);
     await db.delete(downloads).where(inArray(downloads.trackId, ids));
   }
+  await noteRemovals(all.map((id) => `down:${id}`));
 }

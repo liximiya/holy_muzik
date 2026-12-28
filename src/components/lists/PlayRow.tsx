@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { IconButton } from '@/components/ui/IconButton';
-import { Shuffle } from '@/components/ui/icons';
 import { PlayDisc } from '@/components/ui/PlayDisc';
 import { Text } from '@/components/ui/Text';
 import { useT } from '@/i18n';
@@ -10,6 +8,8 @@ import type { Track } from '@/providers/types';
 import { playTracks, togglePlay } from '@/services/player/controller';
 import { useIsListPlaying } from '@/store/player';
 import { GUTTER } from '@/theme';
+
+import { ShuffleButton } from './ShuffleButton';
 
 interface Props {
   tracks: readonly Track[];
@@ -40,12 +40,7 @@ export function PlayRow({ tracks, title, tint, note, isOffered, children }: Prop
       <Text variant="label" tone="secondary" numberOfLines={1} style={styles.note}>
         {note}
       </Text>
-      <IconButton
-        icon={Shuffle}
-        label={t('collection.shuffle')}
-        isRaised
-        onPress={() => void playTracks(tracks, 0, { title, isOffered, shuffle: true })}
-      />
+      <ShuffleButton tracks={tracks} title={title} isOffered={isOffered} />
       {children}
     </View>
   );

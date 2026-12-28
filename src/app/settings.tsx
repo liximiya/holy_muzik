@@ -14,6 +14,7 @@ import { countHidden } from '@/db/phone';
 import { useDock } from '@/hooks/useDock';
 import { useLanguage, useT } from '@/i18n';
 import { sourceName } from '@/i18n/sourceName';
+import { ComputerSettings, isComputer } from '@/lib/computer';
 import { device, VERSION } from '@/lib/device';
 import { formatBytes } from '@/lib/format';
 import { openLink } from '@/lib/openLink';
@@ -28,6 +29,9 @@ import { useUpdate } from '@/services/updates';
 import { changeSettings, useSettings, type GlassMode, type Language } from '@/store/settings';
 import { openSheet } from '@/store/sheet';
 import { GUTTER } from '@/theme';
+
+/** A television and a computer have no mobile network, and no launcher with widgets. */
+const hasMobile = !device.isTv && !isComputer;
 
 function addWidget(kind: 'player' | 'cover'): void {
   // Some launchers cannot be asked; then the user is told where to look.
@@ -96,12 +100,12 @@ export default function SettingsScreen() {
 
         <SettingGroup title={t('settings.sound')}>
           <ChoiceRow
-            title={t(device.isTv ? 'settings.quality' : 'settings.wifiQuality')}
+            title={t(hasMobile ? 'settings.wifiQuality' : 'settings.quality')}
             options={qualities}
             value={settings.wifiQuality}
             onChange={(wifiQuality) => changeSettings({ wifiQuality })}
           />
-          {!device.isTv && (
+          {hasMobile && (
             <ChoiceRow
               title={t('settings.mobileQuality')}
               options={qualities}
@@ -151,6 +155,10 @@ export default function SettingsScreen() {
           )}
         </SettingGroup>
 
+        <SettingGroup title={t('sync.title')}>
+          <LinkRow title={t('sync.mine')} hint={t('sync.hint')} onPress={() => router.push('/sync')} />
+        </SettingGroup>
+
         <SettingGroup title={t('settings.look')}>
           <ChoiceRow
             title={t('settings.language')}
@@ -174,13 +182,15 @@ export default function SettingsScreen() {
               HolyPlayer.setIntro(intro);
             }}
           />
-          {!device.isTv && (
+          {hasMobile && (
             <>
               <LinkRow title={t('settings.widgetPlayer')} onPress={() => addWidget('player')} />
               <LinkRow title={t('settings.widgetCover')} onPress={() => addWidget('cover')} />
             </>
           )}
         </SettingGroup>
+
+        <ComputerSettings />
 
         <SettingGroup title={t('settings.downloads')}>
           <ChoiceRow
@@ -189,7 +199,7 @@ export default function SettingsScreen() {
             value={settings.downloadQuality}
             onChange={(downloadQuality) => changeSettings({ downloadQuality })}
           />
-          {!device.isTv && (
+          {hasMobile && (
             <SwitchRow
               title={t('settings.wifiOnly')}
               value={settings.wifiOnlyDownloads}
@@ -249,6 +259,12 @@ export default function SettingsScreen() {
         </SettingGroup>
 
         <SettingGroup title={t('settings.about')}>
+          <SwitchRow
+            title={t('settings.autoUpdate')}
+            hint={t('settings.autoUpdateHint')}
+            value={settings.autoUpdate}
+            onChange={(autoUpdate) => changeSettings({ autoUpdate })}
+          />
           {update && (
             <LinkRow
               title={t('settings.update', { version: update.version })}

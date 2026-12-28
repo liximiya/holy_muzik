@@ -1,0 +1,64 @@
+{
+  "name": "holy-desktop",
+  "productName": "Holy",
+  "version": "0.3.0",
+  "description": "Holy for Windows",
+  "author": "liximiya",
+  "license": "MIT",
+  "private": true,
+  "main": "main/index.js",
+  "scripts": {
+    "bundle": "node bundle.js",
+    "start": "electron .",
+    "installer": "node bundle.js && electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "music-metadata": "^13.9.1"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.liximiya.holy",
+    "productName": "Holy",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main",
+      "app",
+      "build",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "ru"
+    ],
+    "compression": "maximum",
+    "artifactName": "Holy-Setup-${version}.${ext}",
+    "publish": null,
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Holy",
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false
+    }
+  }
+}

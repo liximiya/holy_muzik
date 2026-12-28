@@ -18,6 +18,8 @@ interface Props extends Omit<TouchableProps, 'children' | 'style'> {
   isRaised?: boolean;
   /** That glass hangs over something that scrolls. */
   isOver?: boolean;
+  /** A round button that is switched on is white. */
+  isOn?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -32,6 +34,7 @@ export function IconButton({
   isFilled = false,
   isRaised = false,
   isOver = false,
+  isOn = false,
   style,
   ...props
 }: Props) {
@@ -41,10 +44,10 @@ export function IconButton({
       pressedScale={0.9}
       hitSlop={4}
       {...props}
-      style={[styles.button, isRaised && styles.raised, style]}
+      style={[styles.button, isRaised && styles.raised, isOn && styles.on, style]}
     >
-      {isRaised && <Disc isOver={isOver} />}
-      <Icon size={iconSize} color={tint} isFilled={isFilled} />
+      {isRaised && !isOn && <Disc isOver={isOver} />}
+      <Icon size={iconSize} color={isOn ? color.ink : tint} isFilled={isFilled} />
     </Touchable>
   );
 }
@@ -59,4 +62,5 @@ function Disc({ isOver }: { isOver: boolean }) {
 const styles = StyleSheet.create({
   button: { width: size.touch, height: size.touch, alignItems: 'center', justifyContent: 'center' },
   raised: { width: RAISED, height: RAISED },
+  on: { borderRadius: RAISED / 2, backgroundColor: color.text },
 });
