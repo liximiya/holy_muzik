@@ -1,6 +1,6 @@
 {
   "name": "holy-muzik",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Open-source Android music player: one search over YouTube Music, SoundCloud and more, synced lyrics, offline. No API keys.",
   "license": "MIT",
   "private": true,
