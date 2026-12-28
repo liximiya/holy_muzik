@@ -4,7 +4,7 @@
 
 # Holy
 
-**A music player for your phone, TV and computer**<br>
+**Music player**<br>
 Searches several services at once, shows lyrics, plays offline.<br>
 No account needed. No ads.
 
